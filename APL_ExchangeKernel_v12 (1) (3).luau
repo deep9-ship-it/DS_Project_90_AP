@@ -1,4 +1,3 @@
---!optimize 2
 -- ============================================================================
 -- APL_ExchangeKernel.luau  [v12.0.0 — Script 2 of 2]
 -- Complete v12 Upgrade:
@@ -1966,8 +1965,7 @@ local UI = {
 		local glow = UI.glowStroke(c, 1.5, 1.5)
 		return c
 	end,
-}
-
+	-- Animation helpers
 	pulse = function(inst, scale, duration, color)
 		local orig = inst.Size
 		local tween = UI.tw(inst, duration or 0.15, { Size = UDim2.new(orig.X.Scale, orig.X.Offset * (scale or 1.05), orig.Y.Scale, orig.Y.Offset * (scale or 1.05)) })
@@ -2004,8 +2002,9 @@ local UI = {
 		task.delay(duration or 1.5, function() grad:Destroy() end)
 		return grad
 	end,
+}
 
-local refreshUiCbs: { () -> () } = {}
+	local refreshUiCbs: { () -> () } = {}
 triggerUiRefresh = function() for _, fn in ipairs(refreshUiCbs) do pcall(fn) end end
 
 -- ============================================================================
@@ -2037,9 +2036,9 @@ local function buildControlsTab(pg: Frame)
 
 	UI.lbl(pg, "BUDGET (0=ALL):", u2(92, 12), u2(142, 67), 8, PAL.gold)
 	local budgetBox = Instance.new("TextBox"); budgetBox.Size = u2(90, 20); budgetBox.Position = u2(142, 79); budgetBox.BackgroundColor3 = PAL.card
-	budgetBox.TextColor3 = PAL.gold; budgetBox.Font = FNT; budgetBox.TextSize = 10; budgetBox.ClearTextOnFocus = false; budgetBox.Text = tostring(MemoryDB.config.man
+	budgetBox.TextColor3 = PAL.gold; budgetBox.Font = FNT; budgetBox.TextSize = 10; budgetBox.ClearTextOnFocus = false; budgetBox.Text = tostring(MemoryDB.config.manualGemBudget or 0)
 	UI.glowStroke(budgetBox, 1, 1.5)
-	UI.goldDust(budgetBox, 1, 1, 2, 0.15)ualGemBudget or 0)
+	UI.goldDust(budgetBox, 1, 1, 2, 0.15)
 	budgetBox.Parent = pg; UI.corner(budgetBox, 4); UI.stroke(budgetBox, PAL.goldDim, 1)
 	budgetBox.FocusLost:Connect(function()
 		local v = tonumber((budgetBox.Text:gsub("[,%s]", "")))
