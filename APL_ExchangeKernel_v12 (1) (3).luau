@@ -3662,9 +3662,10 @@ function Util.candleView(pg: Frame, switchTab: ((string) -> ())?): () -> ()
 	drawer.BackgroundColor3 = PAL.obsidian; drawer.BackgroundTransparency = 0.08; drawer.BorderSizePixel = 0; drawer.Visible = false; drawer.ZIndex = 15; drawer.Parent = main
 	UI.corner(drawer, 6); UI.stroke(drawer, PAL.goldDim, 1)
 	local search = Instance.new("TextBox"); search.Size = u2(170, 18); search.Position = u2(6, 4); search.PlaceholderText = "Search stocks…"; search.Text = ""
-	search.BackgroundColor3 = PAL.card; search.TextColor3 = PAL.text; search.Font = FNT; search.TextSize = 10; search.ClearTextOnFocus = false; search.ZIndex = 10
+	search.BackgroundColor3 = PAL.card; search.TextColor3 = PAL.text; search.Font = FNT; search.TextSize = 10; search.ClearTextOnFocus = false; search.ZIndex = 16
 	UI.glowStroke(search, 1, 1.5)
-	UI.goldDust(search, 1, 1, 2, 0.15) = 16; search.Parent = drawer
+	UI.goldDust(search, 1, 1, 2, 0.15)
+	search.Parent = drawer
 	UI.corner(search, 4); UI.stroke(search, PAL.border, 1)
 	search:GetPropertyChangedSignal("Text"):Connect(redraw)
 	local count = UI.lbl(drawer, "", u2n(1, -210, 0, 18), u2(182, 4), 9, PAL.dim, Enum.TextXAlignment.Right); count.ZIndex = 16
@@ -4570,7 +4571,8 @@ local function buildMainUI()
 	UI.lbl(header, "BUDGET:", u2(46, 24), u2(206, 8), 8, PAL.gold)
 	local hdrBudgetBox = Instance.new("TextBox"); hdrBudgetBox.Size = u2(66, 22); hdrBudgetBox.Position = u2(252, 9); hdrBudgetBox.BackgroundColor3 = PAL.card; hdrBudgetBox.TextColor3 = PAL.gold; hdrBudgetBox.Font = FNT; hdrBudgetBox.TextSize = 10; hdrBudgetBox.ClearTextOnFocus = false; hdrBudgetBox.Text = tostring(MemoryDB.config.manualGemBudget or 0)
 	UI.glowStroke(hdrBudgetBox, 1, 1.5)
-	UI.goldDust(hdrBudgetBox, 1, 1, 2, 0.15)t = tostring(MemoryDB.config.manualGemBudget or 0); hdrBudgetBox.Parent = header
+	UI.goldDust(hdrBudgetBox, 1, 1, 2, 0.15)
+	hdrBudgetBox.Parent = headerBudgetBox.Parent = header
 	UI.corner(hdrBudgetBox, 4); UI.stroke(hdrBudgetBox, PAL.goldDim, 1)
 	hdrBudgetBox.FocusLost:Connect(function()
 		local v = tonumber((hdrBudgetBox.Text:gsub("[,%s]", "")))
