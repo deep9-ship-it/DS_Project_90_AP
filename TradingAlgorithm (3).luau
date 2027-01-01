@@ -1165,7 +1165,7 @@ function Algo.FairExit(st: any): number
 		if m > 0 then v[#v + 1] = m end
 	end
 	table.sort(v)
-	local med = (#v > 0) and v[(#v + 1) // 2] or 0
+	local med = (#v > 0) and v[math.floor((#v + 1) / 2)] or 0
 	local mkt = tonumber(st.market) or 0
 	local exit = (med > 0 and mkt > 0) and math.min(med, mkt) or math.max(med, mkt)
 	if exit <= 0 then exit = tonumber(st.recent) or 0 end
