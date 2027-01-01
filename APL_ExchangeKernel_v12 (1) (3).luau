@@ -86,14 +86,46 @@ if getgenv then
 end
 
 local function isActive(): boolean
-	return not isStopped and (not getgenv or getgenv().APL_TRADER_RUN_ID == myRunId)
+	return not isStopped and (not GENV or GENV().APL_TRADER_RUN_ID == myRunId)
 end
 
 -- ============================================================================
 -- HTTP Remote Loader for Script 1 (TradingAlgorithm.luau v12+)
 -- ============================================================================
-local REQ_FUNC = request or http_request or (http and http.request) or (syn and syn.request)
-local hasWrite, hasRead, hasIsFile = (type(writefile) == "function"), (type(readfile) == "function"), (type(isfile) == "function")
+-- Delta Executor Compatibility Layer
+local function getHttpFunc()
+    -- Try various executor HTTP implementations
+    return request or http_request or (http and http.request) or (syn and syn.request) or (fluxus and fluxus.request) or (krnl and krnl.request)
+end
+local function getLoadstringFunc()
+    -- Try various loadstring implementations
+    return loadstring or (syn and syn.loadstring) or (fluxus and fluxus.loadstring) or (krnl and krnl.loadstring)
+end
+local function getFileFuncs()
+    -- File API availability
+    return {
+        write = writefile or (syn and syn.writefile) or (fluxus and fluxus.writefile),
+        read = readfile or (syn and syn.readfile) or (fluxus and fluxus.readfile),
+        isfile = isfile or (syn and syn.isfile) or (fluxus and fluxus.isfile),
+        append = appendfile or (syn and syn.appendfile) or (fluxus and fluxus.appendfile),
+        listfiles = listfiles or (syn and syn.listfiles) or (fluxus and fluxus.listfiles),
+    }
+end
+local function getGuiParent()
+    -- Safe GUI parent (CoreGui fallback)
+    return (gethui and gethui()) or (get_hidden_ui and get_hidden_ui()) or CoreGui
+end
+local function getGenV()
+    return getgenv or getfenv(0) or _G
+end
+
+local REQ_FUNC = getHttpFunc()
+local LOADSTR_FUNC = getLoadstringFunc()
+local FILE_API = getFileFuncs()
+local GUI_PARENT = getGuiParent()
+local GENV = getGenV()
+
+local hasWrite, hasRead, hasIsFile, hasAppend = FILE_API.write ~= nil, FILE_API.read ~= nil, FILE_API.isfile ~= nil, FILE_API.append ~= nil
 
 local function loadRemoteAlgo(): (any, string)
 	if type(ALGO_URL) ~= "string" or ALGO_URL == "" or ALGO_URL:find("YOUR_USER", 1, true) then
@@ -102,24 +134,31 @@ local function loadRemoteAlgo(): (any, string)
 	local sep = ALGO_URL:find("?", 1, true) and "&cb=" or "?cb="
 	local fetchUrl = ALGO_URL .. sep .. tostring(os.time())
 	local rawBody = nil
+	
+	-- Try executor HTTP first
 	if type(REQ_FUNC) == "function" then
 		local okR, res = pcall(REQ_FUNC, { Url = fetchUrl, Method = "GET" })
 		if okR and type(res) == "table" and (res.StatusCode == 200 or res.Success == true) and type(res.Body) == "string" and #res.Body > 0 then
 			rawBody = res.Body
 		end
 	end
+	
+	-- Fallback to game:HttpGet
 	if not rawBody then
 		local okG, resG = pcall(function() return game:HttpGet(fetchUrl) end)
 		if okG and type(resG) == "string" and #resG > 0 then rawBody = resG end
 	end
-	if type(rawBody) ~= "string" or #rawBody < 500 or not loadstring then
-		if hasRead and hasIsFile and isfile("TradingAlgorithm.luau") then
-			local okF, loc = pcall(readfile, "TradingAlgorithm.luau")
+	
+	-- Fallback to local file
+	if type(rawBody) ~= "string" or #rawBody < 500 or not LOADSTR_FUNC then
+		if hasRead and hasIsFile and FILE_API.isfile("TradingAlgorithm.luau") then
+			local okF, loc = pcall(FILE_API.read, "TradingAlgorithm.luau")
 			if okF and type(loc) == "string" and #loc > 500 then rawBody = loc end
 		end
 	end
-	if type(rawBody) ~= "string" or #rawBody < 500 or not loadstring then return nil, "FAILED (Fetch/loadstring error)" end
-	local fn, synErr = loadstring(rawBody)
+	
+	if type(rawBody) ~= "string" or #rawBody < 500 or not LOADSTR_FUNC then return nil, "FAILED (Fetch/loadstring error)" end
+	local fn, synErr = LOADSTR_FUNC(rawBody)
 	if type(fn) ~= "function" then return nil, "Compile error: " .. tostring(synErr) end
 	local ok, mod = pcall(fn)
 	if ok and type(mod) == "table" and type(mod.AnalyzeMarketCell) == "function" and type(mod.BuildChartSeriesAndClusters) == "function" then
@@ -146,17 +185,17 @@ function Store.logPath(at: number): string return "apl_price_log_" .. os.date("%
 
 -- append-only journal: written the moment a price or graph point arrives, never trimmed
 function Store.log(rec: any)
-	if type(appendfile) ~= "function" or not hasWrite then return end
+	if not (hasWrite and FILE_API.append) then return end
 	rec.t = rec.t or os.time()
 	pcall(function()
 		local line, path = HttpService:JSONEncode(rec) .. "\n", Store.logPath(rec.t)
-		if hasIsFile and not isfile(path) then writefile(path, line) else appendfile(path, line) end
+		if hasIsFile and FILE_API.isfile and not FILE_API.isfile(path) then FILE_API.write(path, line) else FILE_API.append(path, line) end
 	end)
 end
 
 local function readJsonFile(path: string): any?
-	if not (hasRead and hasIsFile and isfile(path)) then return nil end
-	local okR, raw = pcall(readfile, path)
+	if not (hasRead and hasIsFile and FILE_API.isfile and FILE_API.isfile(path)) then return nil end
+	local okR, raw = pcall(FILE_API.read, path)
 	if okR and raw == "" then return nil end
 	if okR and type(raw) == "string" then
 		local okD, dec = pcall(function() return HttpService:JSONDecode(raw) end)
@@ -164,9 +203,9 @@ local function readJsonFile(path: string): any?
 	end
 	-- the file exists but will not load: keep a copy first, and never write over it if that fails
 	local copy, saved = path:gsub("%.json$", "") .. "_unreadable_" .. os.time() .. ".json", false
-	if okR and type(raw) == "string" and hasWrite then
-		pcall(writefile, copy, raw)
-		local okC, back = pcall(readfile, copy)
+	if okR and type(raw) == "string" and hasWrite and FILE_API.write then
+		pcall(FILE_API.write, copy, raw)
+		local okC, back = pcall(FILE_API.read, copy)
 		saved = okC and back == raw
 	end
 	if not saved then Store.blocked[path] = true end
@@ -175,9 +214,9 @@ local function readJsonFile(path: string): any?
 end
 
 local function writeJsonFile(path: string, tbl: any)
-	if not hasWrite or Store.blocked[path] then return end
+	if not hasWrite or not FILE_API.write or Store.blocked[path] then return end
 	local okE, enc = pcall(function() return HttpService:JSONEncode(tbl) end)
-	if okE and type(enc) == "string" then pcall(writefile, path, enc) end
+	if okE and type(enc) == "string" then pcall(FILE_API.write, path, enc) end
 end
 
 local function mergeDefaults(dst, src)
@@ -2854,7 +2893,7 @@ function Util.addCandle(st: any, at: number, price: number, listed: number)
 	st.tf = st.tf or {}
 	for name, keep in pairs(TF_KEEP) do
 		local sec = tonumber(name)
-		local bucket = at // sec * sec
+		local bucket = math.floor(at / sec) * sec
 		local list = st.tf[name] or {}
 		st.tf[name] = list
 		local c = list[#list]
@@ -3445,23 +3484,23 @@ function Util.candleChart(holder: any, tag: string, W: number?, H: number?, o: a
 				-- Volume / Listed count histogram along bottom of Pane 0
 				if showVol and (c.n or 0) > 0 and drawKind ~= "Histogram" then
 					local vh = math.max(1, math.floor(c.n / most * priceH * 0.18))
-					rect(x - body // 2, TOP + priceH - vh, body, vh, col, 1).BackgroundTransparency = 0.65
+					rect(x - math.floor(body / 2), TOP + priceH - vh, body, vh, col, 1).BackgroundTransparency = 0.65
 				end
 
 				-- Series rendering (all 6 TradingView types + Hollow candles)
 				if c.gap and (drawKind == "Candles" or drawKind == "Hollow" or drawKind == "Bar") then
-					rect(x - body // 2, Y(c.c), body, 1, th.axis, 2)
+					rect(x - math.floor(body / 2), Y(c.c), body, 1, th.axis, 2)
 				elseif drawKind == "Candles" then
 					rect(x, Y(c.h), 1, math.max(1, Y(c.l) - Y(c.h)), col, 2)
-					rect(x - body // 2, Y(math.max(c.o, c.c)), body, math.max(2, math.abs(Y(c.o) - Y(c.c))), col, 2)
+					rect(x - math.floor(body / 2), Y(math.max(c.o, c.c)), body, math.max(2, math.abs(Y(c.o) - Y(c.c))), col, 2)
 				elseif drawKind == "Hollow" then
 					rect(x, Y(c.h), 1, math.max(1, Y(c.l) - Y(c.h)), col, 2)
 					local bh = math.max(2, math.abs(Y(c.o) - Y(c.c)))
-					local bf = rect(x - body // 2, Y(math.max(c.o, c.c)), body, bh, isUp and th.bg or col, 2)
+					local bf = rect(x - math.floor(body / 2), Y(math.max(c.o, c.c)), body, bh, isUp and th.bg or col, 2)
 					if isUp then UI.stroke(bf, col, 1) end
 				elseif drawKind == "Bar" then
 					rect(x, Y(c.h), 1, math.max(1, Y(c.l) - Y(c.h)), col, 2)
-					local tickW = math.max(2, body // 2)
+					local tickW = math.max(2, math.floor(body / 2))
 					rect(x - tickW, Y(c.o), tickW, 1, col, 2)
 					rect(x, Y(c.c), tickW + 1, 1, col, 2)
 				elseif drawKind == "Line" then
@@ -3492,7 +3531,7 @@ function Util.candleChart(holder: any, tag: string, W: number?, H: number?, o: a
 					local cy = Y(c.c)
 					local fh = math.max(2, (TOP + priceH) - cy)
 					local barCol = (i > first and c.c >= data[i - 1].c) and th.up or th.down
-					rect(x - body // 2, cy, body, fh, barCol, 2).BackgroundTransparency = 0.25
+					rect(x - math.floor(body / 2), cy, body, fh, barCol, 2).BackgroundTransparency = 0.25
 				end
 
 				-- Overlays: Dual EMA, SMA, Bollinger Bands
@@ -4453,7 +4492,7 @@ local function buildManualTab(pg: Frame)
 	end
 end
 local function buildMainUI()
-	local guiParent = CoreGui; pcall(function() if gethui then guiParent = gethui() end end)
+	local guiParent = GUI_PARENT
 	local gui = Instance.new("ScreenGui"); gui.Name = "APLQuantFinanceV12"; gui.ResetOnSpawn = false
 	gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; gui.Parent = guiParent; uiRoot = gui
 
@@ -5296,7 +5335,7 @@ end
 				local p, q = math.floor(tonumber(price.Text) or 0), math.floor(tonumber(qty.Text) or 0)
 				if side ~= "sell" or not owned or owned.copyId or p < 1 or q < 3 or q > ownedQty then msg.Text = "Ladder: choose SELL with 3+ of a stackable item." return end
 				for i = 1, 3 do
-					local part = i < 3 and q // 3 or q - 2 * (q // 3)
+					local part = i < 3 and math.floor(q / 3) or q - 2 * (math.floor(q / 3))
 					local at = math.floor(p * (1 + (i - 1) * 0.05))
 					local it = { key = r.key, info = info, g = r.g, l = r.l }
 					local ok, why = Util.placeOrder("sell", it, at, part)
@@ -5423,7 +5462,7 @@ end
 			for i = 0, 13 do
 				local t = os.time() - (13 - i) * 86400
 				local v = daily[os.date("%Y-%m-%d", t)]
-				local q = UI.goldCard(cal, u2(35, 46), u2(10 + (i % 7) * 39, 28 + (i // 7) * 52))
+				local q = UI.goldCard(cal, u2(35, 46), u2(10 + (i % 7) * 39, 28 + (math.floor(i / 7)) * 52))
 				UI.glowStroke(q, 1, 1)
 				lbl(q, os.date("%d", t), 0, 0, 35, 46, 12, v and PAL.black or PAL.dim, Enum.TextXAlignment.Center)
 			end
@@ -5442,7 +5481,7 @@ end
 			slotSig = sig; list:ClearAllChildren(); timers = {}
 			for i = 1, cap do
 				local o = offers[i]
-				local c = UI.goldCard(list, u2(190, 198), u2(((i - 1) % 3) * 196, ((i - 1) // 3) * 204))
+				local c = UI.goldCard(list, u2(190, 198), u2(((i - 1) % 3) * 196, math.floor((i - 1) / 3) * 204))
 				UI.glowStroke(c, 1, 1.5)
 				if not o then
 					lbl(c, "Empty slot", 0, 60, 190, 20, 13, PAL.dim, Enum.TextXAlignment.Center)
@@ -5479,7 +5518,7 @@ end
 			local n = cap
 			for _, src in ipairs({ { "QUEUED", MemoryDB.config.queue }, { "PAPER", MemoryDB.config.paperBook } }) do
 				for _, q in ipairs(src[2] or {}) do
-					local c = UI.goldCard(list, u2(190, 198), u2((n % 3) * 196, (n // 3) * 204))
+					local c = UI.goldCard(list, u2(190, 198), u2((n % 3) * 196, math.floor(n / 3) * 204))
 					UI.glowStroke(c, 1, 1.5)
 					local inf = Util.parseKey(q.key)
 					lbl(c, src[1] .. " · " .. string.upper(q.side), 8, 8, 174, 18, 12, PAL.gold, Enum.TextXAlignment.Center)
@@ -5508,7 +5547,7 @@ end
 	end
 		local others = { "🎨 CHART HUB", "🧺 SUPPLY", "⚡ SWEEP", "🧰 TOOLS", "🗺️ HEATMAP", "🎛️ CONTROLS", "📊 DASHBOARD", "📈 ACTIVITY", "🔍 MARKET", "⚡ TRADES", "🎒 SELL BAG", "🛡️ RARITIES", "📜 LEARNED", "📘 HELP" }
 		for i, tn in ipairs(others) do
-			local b = btn(more, tn, 6 + ((i - 1) % 3) * 194, 4 + ((i - 1) // 3) * 79, 188, 73, nil, function() switchTab(tn) end)
+			local b = btn(more, tn, 6 + ((i - 1) % 3) * 194, 4 + math.floor((i - 1) / 3) * 79, 188, 73, nil, function() switchTab(tn) end)
 			b.TextSize = 14; UI.stroke(b, PAL.goldDim, 1)
 			UI.glowStroke(b, 1, 1.5)
 			UI.goldDust(b, 1, 1, 2, 0.15)
@@ -5662,7 +5701,7 @@ end
 			local tiles = {}
 			for i = 1, 42 do
 				local ref = {}
-				local b = btn(heat, "", 4 + ((i - 1) % 6) * 97, 4 + ((i - 1) // 6) * 56, 93, 52, nil, function() if ref.tag then Util.fullChart(ref.tag) end end)
+				local b = btn(heat, "", 4 + ((i - 1) % 6) * 97, 4 + math.floor((i - 1) / 6) * 56, 93, 52, nil, function() if ref.tag then Util.fullChart(ref.tag) end end)
 				UI.glowStroke(b, 1, 1.5)
 				UI.goldDust(b, 1, 1, 2, 0.15)
 				b.MouseEnter:Connect(function() UI.goldDust(b, 1, 1, 4, 0.25) end)
@@ -5819,7 +5858,7 @@ end
 			end
 			local function median(list)
 				if #list == 0 then return 0 end
-				table.sort(list); return list[(#list + 1) // 2]
+				table.sort(list); return list[math.floor((#list + 1) / 2)]
 			end
 			-- fair price: median of saved half-hour averages, capped by the guide, minus 3%
 			local function fair(st)
