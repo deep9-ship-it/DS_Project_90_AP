@@ -66,9 +66,9 @@ end
 
 local myRunId = math.random(100000, 999999) + math.floor(os.clock() * 1000)
 local isStopped = false
-local uiRoot: ScreenGui? = nil
-local sfxFolder: Folder? = nil
-local cleanupConns: { any } = {}
+local uiRoot = nil
+local sfxFolder = nil
+local cleanupConns = {}
 
 if getgenv then
 	getgenv().APL_TRADER_RUN_ID = myRunId
@@ -84,7 +84,7 @@ if getgenv then
 	end
 end
 
-local function isActive(): boolean
+local function isActive()
 	return not isStopped and (not GENV or GENV().APL_TRADER_RUN_ID == myRunId)
 end
 
@@ -94,11 +94,11 @@ end
 -- Delta Executor Compatibility Layer
 local function getHttpFunc()
     -- Try various executor HTTP implementations
-    return request or http_request or (http and http.request) or (syn and syn.request) or (fluxus and fluxus.request) or (krnl and krnl.request)
+    return request or http_request or (http and http.request) or (syn and syn.request) or (fluxus and fluxus.request) or (krnl and krnl.request) or (getgenv and getgenv().request) or (game and game.HttpGet and function(o) return { Body = game:HttpGet(o.Url), StatusCode = 200, Success = true } end)
 end
 local function getLoadstringFunc()
     -- Try various loadstring implementations
-    return loadstring or (syn and syn.loadstring) or (fluxus and fluxus.loadstring) or (krnl and krnl.loadstring)
+    return loadstring or (syn and syn.loadstring) or (fluxus and fluxus.loadstring) or (krnl and krnl.loadstring) or (getgenv and getgenv().loadstring)
 end
 local function getFileFuncs()
     -- File API availability
@@ -126,7 +126,7 @@ local GENV = getGenV()
 
 local hasWrite, hasRead, hasIsFile, hasAppend = FILE_API.write ~= nil, FILE_API.read ~= nil, FILE_API.isfile ~= nil, FILE_API.append ~= nil
 
-local function loadRemoteAlgo(): (any, string)
+local function loadRemoteAlgo()(any, string)
 	if type(ALGO_URL) ~= "string" or ALGO_URL == "" or ALGO_URL:find("YOUR_USER", 1, true) then
 		return nil, "FAILED (Set ALGO_URL)"
 	end
@@ -178,12 +178,12 @@ end
 local FILE_MARKET, FILE_LEARNING, FILE_MEMORY = "apl_market_history.json", "apl_learning_trades.json", "apl_memory_state.json"
 
 -- One table for all persistence helpers (the main chunk is close to Luau's local limit)
-local Store: any = { problems = {}, blocked = {} }
+local Store = { problems = {}, blocked = {} }
 
-function Store.logPath(at: number): string return "apl_price_log_" .. os.date("%Y-%m-%d", at) .. ".jsonl" end
+function Store.logPath(at return "apl_price_log_" .. os.date("%Y-%m-%d", at) .. ".jsonl" end
 
 -- append-only journal: written the moment a price or graph point arrives, never trimmed
-function Store.log(rec: any)
+function Store.log(rec)
 	if not (hasWrite and FILE_API.append) then return end
 	rec.t = rec.t or os.time()
 	pcall(function()
@@ -192,7 +192,7 @@ function Store.log(rec: any)
 	end)
 end
 
-local function readJsonFile(path: string): any?
+local function readJsonFile(path)?
 	if not (hasRead and hasIsFile and FILE_API.isfile and FILE_API.isfile(path)) then return nil end
 	local okR, raw = pcall(FILE_API.read, path)
 	if okR and raw == "" then return nil end
@@ -212,7 +212,7 @@ local function readJsonFile(path: string): any?
 	return nil
 end
 
-local function writeJsonFile(path: string, tbl: any)
+local function writeJsonFile(path, tbl)
 	if not hasWrite or not FILE_API.write or Store.blocked[path] then return end
 	local okE, enc = pcall(function() return HttpService:JSONEncode(tbl) end)
 	if okE and type(enc) == "string" then pcall(FILE_API.write, path, enc) end
@@ -272,7 +272,7 @@ local MemoryDB = {
 	activePositions = {}, pendingApprovals = {}, waitingToSell = {}, partialHolds = {}, equityCurve = {},
 }
 
-local prevSessionSnapshot: { [string]: any } = {}
+local prevSessionSnapshot: {} = {}
 do
 	local m = readJsonFile(FILE_MARKET)
 	if m then
@@ -299,7 +299,7 @@ end
 local dirty = { market = false, learning = false, memory = false }
 local lastFlush = { market = os.clock(), learning = os.clock(), memory = os.clock() }
 
-local function flushJson(which: string, force: boolean?)
+local function flushJson(which, force)
 	if which == "market" and (dirty.market or force) then
 		dirty.market = false; lastFlush.market = os.clock()
 		while #MarketDB.globalTradeTape > 140 do table.remove(MarketDB.globalTradeTape) end
@@ -319,14 +319,14 @@ local function flushJson(which: string, force: boolean?)
 	end
 end
 
-local function flushAllJson(force: boolean?)
+local function flushAllJson(force)
 	flushJson("memory", force); flushJson("learning", force); flushJson("market", force)
 end
 
 -- ============================================================================
 -- Pre-Warmed 5-State Audio SFX (w/ Dedicated PROFIT Sound) + Discord Alerts
 -- ============================================================================
-local sfxVoices: { [string]: { list: { Sound }, idx: number, vol: number } } = {}
+local sfxVoices = {}
 do
 	local SFX_IDS = {
 		CLICK  = { id = "rbxassetid://87437544236708",  vol = 0.35 },
@@ -352,7 +352,7 @@ do
 	end)
 end
 
-local function playSfx(kind: string)
+local function playSfx(kind)
 	local sm = MemoryDB.config.soundMode or "ALL"
 	if sm == "MUTED" or (sm == "TRADES" and kind == "CLICK") then return end
 	local entry = sfxVoices[kind]; if not entry then return end
@@ -361,7 +361,7 @@ local function playSfx(kind: string)
 end
 
 local discord = { q = {}, busy = false }
-local function sendDiscordAlert(title: string, msg: string)
+local function sendDiscordAlert(title, msg)
 	local hook = MemoryDB.config.discordWebhook
 	if type(REQ_FUNC) ~= "function" or type(hook) ~= "string" or not hook:match("^https://") then return end
 	table.insert(discord.q, { title, msg })
@@ -385,17 +385,17 @@ end
 -- Util Namespace (Formatters, Data & Accurate Exchange Math)
 -- ============================================================================
 local Util = {}
-local parseCache: { [string]: any } = {}
-local batchGuides: { [string]: { price: number?, byGrade: { [string]: number } } } = {}
+local parseCache = {}
+local batchGuides = {}
 
-function Util.fmtGems(n: number?): string
+function Util.fmtGems(n)
 	if type(n) ~= "number" or n ~= n then return "0" end
 	local rev = tostring(math.floor(math.abs(n) + 0.5)):reverse():gsub("(%d%d%d)", "%1,"):reverse()
 	if rev:sub(1, 1) == "," then rev = rev:sub(2) end
 	return (n < 0 and "-" or "") .. rev
 end
 
-function Util.fmtCompact(n: number?): string
+function Util.fmtCompact(n
 	if type(n) ~= "number" or n ~= n then return "0" end
 	local a, sign = math.abs(n), (n < 0 and "-" or "")
 	if a >= 1e9 then return string.format("%s%.2fB", sign, a / 1e9)
@@ -404,37 +404,37 @@ function Util.fmtCompact(n: number?): string
 	else return sign .. tostring(math.floor(a + 0.5)) end
 end
 
-function Util.fmtDur(sec: number?): string
+function Util.fmtDur(sec
 	if type(sec) ~= "number" or sec <= 0 then return "0s" end
 	if sec < 60 then return string.format("%ds", math.floor(sec))
 	elseif sec < 3600 then return string.format("%dm %02ds", math.floor(sec / 60), math.floor(sec % 60))
 	else return string.format("%dh %02dm", math.floor(sec / 3600), math.floor((sec % 3600) / 60)) end
 end
 
-function Util.fmtHMS(sec: number): string
+function Util.fmtHMS(sec
 	local s = math.max(0, math.floor(sec))
 	return string.format("%02dh %02dm %02ds", math.floor(s / 3600), math.floor((s % 3600) / 60), s % 60)
 end
 
-function Util.nowMs(): number return DateTime.now().UnixTimestampMillis end
+function Util.nowMs( return DateTime.now().UnixTimestampMillis end
 
-function Util.getPData(): any
+function Util.getPData(
 	if Mods.PD and type(Mods.PD.Get) == "function" then
 		local ok, d = pcall(Mods.PD.Get); if ok and type(d) == "table" then return d end
 	end
 	return {}
 end
 
-function Util.getEx(pd: any?): any
+function Util.getEx(pd
 	local d = pd or Util.getPData()
 	return (type(d.exchange) == "table") and d.exchange or nil
 end
 
-function Util.getTaxRate(ex: any?): number
+function Util.getTaxRate(ex
 	return (ex and type(ex.TaxBps) == "number") and math.clamp(ex.TaxBps / 10000, 0, 0.5) or 0.10
 end
 
-function Util.getSellFee(info: any, qty: number, ex: any?): number
+function Util.getSellFee(info, qty, ex
 	if ex and type(ex.Fees) == "table" and Mods.Items and type(Mods.Items.Fee) == "function" then
 		local f = Mods.Items.Fee(info, qty, ex.Fees); if type(f) == "number" then return f end
 	end
@@ -443,23 +443,23 @@ function Util.getSellFee(info: any, qty: number, ex: any?): number
 	elseif fc == "limited" then return 5000 elseif fc == "mythic" then return 2500 else return 500 end
 end
 
-function Util.calcNetProfit(buyP: number, sellP: number, qty: number, info: any, ex: any?): (number, number, number)
+function Util.calcNetProfit(buyP, sellP, qty, info, ex): (number, number, number)
 	local gross = sellP * qty; local tax = math.floor(gross * Util.getTaxRate(ex)); local fee = Util.getSellFee(info, qty, ex)
 	return (gross - tax) - (buyP * qty) - fee, fee, tax
 end
 
-function Util.calcBreakeven(buyP: number, qty: number, info: any, ex: any?): number
+function Util.calcBreakeven(buyP, qty, info, ex
 	return math.ceil(((buyP * qty) + Util.getSellFee(info, qty, ex)) / (math.max(1, qty) * (1 - Util.getTaxRate(ex))))
 end
 
-function Util.parseKey(key: string): any
+function Util.parseKey(key
 	if parseCache[key] ~= nil then return parseCache[key] or nil end
 	local info = Mods.Items and Mods.Items.Parse(key) or nil; parseCache[key] = info or false; return info
 end
 
-function Util.glTag(key: string, g: number, l: number): string return string.format("%s|%d:%d", key, g, l) end
+function Util.glTag(key, g, l return string.format("%s|%d:%d", key, g, l) end
 
-function Util.getPerf(key: string): any
+function Util.getPerf(key
 	local p = LearningDB.itemPerf[key]
 	if not p then
 		p = {
@@ -479,29 +479,29 @@ function Util.getPerf(key: string): any
 	return p
 end
 
-function Util.pushHist(arr: { number }, val: number, cap: number)
+function Util.pushHist(arr, val, cap)
 	arr[#arr + 1] = val; while #arr > cap do table.remove(arr, 1) end
 end
 
-function Util.computeP75(samples: { number }, fallback: number): number
+function Util.computeP75(samples, fallback)
 	if #samples == 0 then return fallback end
 	local s = table.clone(samples); table.sort(s); return s[math.clamp(math.ceil(#s * 0.75), 1, #s)]
 end
 
-function Util.getRemLimit(info: any, ex: any): (number, number?)
+function Util.getRemLimit(info, ex): (number, number?)
 	if not ex or type(ex.GroupLimits) ~= "table" or not info then return 999, nil end
 	local lim = type(ex.Limits) == "table" and ex.Limits[info.Group] or nil
 	local cap = (lim and tonumber(lim.Limit)) or ex.GroupLimits[info.Group]
 	return (cap and math.max(0, cap - (lim and (tonumber(lim.Used) or 0) or 0)) or 999), cap
 end
 
-function Util.getBatchGuide(key: string, kind: string, g: number): number
+function Util.getBatchGuide(key, kind, g
 	local bg = batchGuides[key]; if not bg then return 0 end
 	if kind == "graded" and bg.byGrade and bg.byGrade[tostring(g)] then return bg.byGrade[tostring(g)] end
 	return tonumber(bg.price) or 0
 end
 
-function Util.estBidAccept(st: any, perf: any, bidPrice: number, fairRef: number, hot: boolean): (number, number)
+function Util.estBidAccept(st, perf, bidPrice, fairRef, hot): (number, number)
 	local denom = math.max(1, (perf.bidFills or 0) + (perf.bidCancels or 0))
 	local bayes = ((perf.bidFills or 0) + 1.5) / (denom + 3.0)
 	local comp = math.clamp(((fairRef > 0 and bidPrice / fairRef or 0.8) - 0.55) / 0.40, 0.08, 0.95)
@@ -509,7 +509,7 @@ function Util.estBidAccept(st: any, perf: any, bidPrice: number, fairRef: number
 	return math.clamp(0.45 * bayes + 0.42 * comp + bonus, 0.10, 0.96), math.max(35, (perf.emaBidSec or 220) * (1.15 - 0.35 * comp) * (hot and 0.70 or 1.0))
 end
 
-function Util.estSellTime(st: any, perf: any, askPrice: number, fairRef: number, hot: boolean, timeScale: number?): (number, number, string)
+function Util.estSellTime(st, perf, askPrice, fairRef, hot, timeScale): (number, number, string)
 	local ratio = (fairRef > 0) and (askPrice / fairRef) or 1.0
 	local hint = (ratio < 0.95 and "FAST") or (ratio <= 1.05 and "LIKELY") or (ratio <= 1.20 and "SLOW") or "RISKY"
 	local mult = (hint == "FAST" and 0.62) or (hint == "LIKELY" and 1.0) or (hint == "SLOW" and 1.85) or 3.2
@@ -520,7 +520,7 @@ function Util.estSellTime(st: any, perf: any, askPrice: number, fairRef: number,
 end
 
 -- Fixed Deployable Budget (no double deduction of committed capital!)
-function Util.getDeployableBudget(pd: any, ex: any, reserveFloor: number, effCap: number?): (number, number, number)
+function Util.getDeployableBudget(pd, ex, reserveFloor, effCap): (number, number, number)
 	local liquid = tonumber(pd.gems) or 0
 	local lockedBuy, lockedSell = 0, 0
 	if ex and type(ex.Offers) == "table" then
@@ -542,31 +542,31 @@ function Util.getDeployableBudget(pd: any, ex: any, reserveFloor: number, effCap
 end
 
 local Runtime = {
-	placeCooldowns = {} :: { [string]: number },
-	adaptiveGradeQueue = {} :: { { key: string, info: any, g: number, l: number } },
-	adaptiveGradeQueued = {} :: { [string]: boolean },
-	expressQueue = {} :: { { key: string, info: any, g: number, l: number } },
-	postMortemQueue = {} :: { { key: string, g: number, l: number, cancelPrice: number, checkAt: number } },
+	placeCooldowns = {},
+	adaptiveGradeQueue = {},
+	adaptiveGradeQueued = {},
+	expressQueue = {},
+	postMortemQueue = {},
 	calibration = { ready = false, manualSkip = false, startedAt = os.clock(), scannedThisRun = {}, poolTotal = 1, sweptOnce = false, driftShown = false },
-	rowByTag = {} :: { [string]: any },
-	oppByTag = {} :: { [string]: any },
+	rowByTag = {},
+	oppByTag = {},
 	needResort = false,
 	wakeTradeLoop = false,
 	movementVersion = 0,
-	rankedOpportunities = {} :: { any },
-	allMarketRows = {} :: { any },
-	focusedMapCells = {} :: { any },
+	rankedOpportunities = {},
+	allMarketRows = {},
+	focusedMapCells = {},
 	marketPulse = { byRarity = {}, byCategory = {}, hottestRarity = "LEGENDARY", hottestCategory = "ITEMS", avgDemand = 0, totalUnitsHr = 0, globalBuyPressure = 50 },
 	activitySummary = { tradesPerMin = 0, gemVolPerHr = 0, topVol = nil, topPump = nil, topDump = nil },
-	topGemsPerHr = 0, inspectedTag = nil :: string?, dashGraph3Mode = "DEMAND", itemChartSub = "ASK",
+	topGemsPerHr = 0, inspectedTag = nil, dashGraph3Mode = "DEMAND", itemChartSub = "ASK",
 	botStatus = "IDLE", statusMessage = "Calibrating market before trading...",
 	processStage = "CALIBRATING", scannerHealth = "STARTING", chartsHealth = "LIVE (MOVEMENT)",
 	scanSpeedPerSec = 0, scanWorkersActive = 12, scanCycleSec = 0, lastScanTickAt = os.clock(),
 	sessionStartGems = tonumber(Util.getPData().gems) or 0, sessionStartedAt = os.clock(), sessionRealizedNet = 0,
-	decisionFeed = {} :: { { text: string, col: Color3 } },
+	decisionFeed = {},
 	uiDirty = { market = true, activity = true, trades = true, bag = true, rarity = true, logs = true, ctrl = true, charts = true },
-	isMinimized = false, pulse1sSeries = {} :: { number }, profit1sSeries = {} :: { number },
-	pulseEmaVal = 0, lastRecordedPulse = nil :: number?, lastRecordedProfit = nil :: number?,
+	isMinimized = false, pulse1sSeries = {}, profit1sSeries = {},
+	pulseEmaVal = 0, lastRecordedPulse = nil, lastRecordedProfit = nil,
 	tradeBusy = false, tradeLockTs = 0,
 }
 
@@ -581,7 +581,7 @@ local PAL = {
 	border   = Color3.fromRGB(48, 44, 34),
 }
 
-local function acquireTradeLock(): boolean
+local function acquireTradeLock()
 	if Runtime.tradeBusy and (os.clock() - Runtime.tradeLockTs) < 12 then return false end
 	Runtime.tradeBusy = true; Runtime.tradeLockTs = os.clock()
 	return true
@@ -591,14 +591,14 @@ local function releaseTradeLock()
 	Runtime.tradeBusy = false
 end
 
-local function pushDecision(msg: string, col: Color3?)
+local function pushDecision(msg, col)
 	table.insert(Runtime.decisionFeed, 1, { text = string.format("[%s] %s", os.date("%H:%M:%S"), msg), col = col or PAL.text })
 	while #Runtime.decisionFeed > 50 do table.remove(Runtime.decisionFeed) end
 end
 
-local function recordAuditEvent(evType: string, itemKey: string, price: number, qty: number, st: any?, extra: { [string]: any }?)
+local function recordAuditEvent(evType, itemKey, price, qty, st, extra)
 	if type(LearningDB.tradeAudit) ~= "table" then LearningDB.tradeAudit = {} end
-	local entry: any = {
+	local entry = {
 		ts = os.time(), ev = evType, key = itemKey, price = price, qty = qty,
 		ask = st and (st.ask or 0) or 0, bid = st and (st.bid or 0) or 0, mkt = st and (st.market or 0) or 0,
 		listed = st and (st.listed or 0) or 0, dem = st and (st.demandScore or 0) or 0,
@@ -609,7 +609,7 @@ local function recordAuditEvent(evType: string, itemKey: string, price: number, 
 	dirty.learning = true
 end
 
-local function computeWindowProfit(winSec: number): number
+local function computeWindowProfit(winSec)
 	local cutoff, sum = os.time() - winSec, 0
 	for i = #LearningDB.ledger, 1, -1 do
 		local tr = LearningDB.ledger[i]; if (tr.ts or 0) < cutoff then break end; sum += (tr.net or 0)
@@ -617,7 +617,7 @@ local function computeWindowProfit(winSec: number): number
 	return sum
 end
 
-local function computeUnrealizedPnl(ex: any?): number
+local function computeUnrealizedPnl(ex)
 	if not ex or type(ex.Offers) ~= "table" then return 0 end
 	local unrl = 0
 	for _, off in ipairs(ex.Offers) do
@@ -633,15 +633,15 @@ local function computeUnrealizedPnl(ex: any?): number
 	return unrl
 end
 
-local showPopupNotification: (title: string, msg: string, col: Color3, approvalId: string?) -> () = function() end
+local showPopupNotification: (title, msg, col: Color3, approvalId) -> () = function() end
 local triggerUiRefresh: () -> () = function() end
 
 -- ============================================================================
 -- Incremental Market Ingestion, Instant Analysis & User Suggestions
 -- ============================================================================
-local catMomentumCache: { val: any, ts: number } = { val = nil, ts = 0 }
+local catMomentumCache = { val = nil, ts = 0 }
 
-local function makeAlgoContext(usableBudget: number)
+local function makeAlgoContext(usableBudget)
 	local nowC = os.clock()
 	if not catMomentumCache.val or (nowC - catMomentumCache.ts) >= 5.0 then
 		catMomentumCache.val = Algo.ComputeCategoryMomentum and Algo.ComputeCategoryMomentum(LearningDB, Util.parseKey) or nil
@@ -651,9 +651,9 @@ local function makeAlgoContext(usableBudget: number)
 		PetsMod = Mods.Pets, EquipMod = Mods.Equip, DefsMod = Mods.Defs, MetaMod = Mods.Meta,
 		usableBudget = usableBudget, parseKey = Util.parseKey, getRemainingGroupLimit = Util.getRemLimit,
 		getPerf = Util.getPerf, getBatchGuide = Util.getBatchGuide,
-		getBaseStat = function(k: string) return MarketDB.stats[Util.glTag(k, 0, 0)] end,
+		getBaseStat = function(k) return MarketDB.stats[Util.glTag(k, 0, 0)] end,
 		catMomentum = catMomentumCache.val,
-		getStaticGuide = function(k: string) return Mods.Guides and tonumber(Mods.Guides[k]) or 0 end,
+		getStaticGuide = function(k) return Mods.Guides and tonumber(Mods.Guides[k]) or 0 end,
 		getSellFee = Util.getSellFee, getTaxRate = Util.getTaxRate, calcNetProfit = Util.calcNetProfit,
 		estimateBidAccept = Util.estBidAccept, estimateSellTime = Util.estSellTime,
 	}
@@ -677,7 +677,7 @@ local function updateCalibrationStatus()
 	end
 end
 
-local function analyzeSingleCell(tag: string, st: any, pd: any?, ex: any?, pol: any?, ctx: any?)
+local function analyzeSingleCell(tag, st, pd, ex, pol, ctx)
 	if type(st) ~= "table" or type(st.key) ~= "string" then return end
 	local d = pd or Util.getPData(); local e = ex or Util.getEx(d)
 	local p = pol or Algo.ComputeAdaptivePolicy(d, e, MemoryDB.config, LearningDB, Runtime.marketPulse, Runtime.activitySummary)
@@ -765,7 +765,7 @@ local function rebuildRankings()
 	rebuildSummariesFromCache()
 end
 
-local function recordMarketSample(tag: string, info: any, g: number, l: number, data: any)
+local function recordMarketSample(tag, info, g, l, data)
 	local st = MarketDB.stats[tag]; local nowSec = os.time()
 	if not st then
 		st = { key = info.Key, g = g, l = l, samples = 0, updatedAt = 0 }; MarketDB.stats[tag] = st
@@ -832,7 +832,7 @@ end
 -- ============================================================================
 -- History Bootstrap, Batch Guides (w/ Delta Express Trigger) & Bag Valuation
 -- ============================================================================
-local function syncHistoryBootstrap(force: boolean?)
+local function syncHistoryBootstrap(force)
 	if LearningDB.totals.historySeeded and not force then return end
 	local ok, s, res = pcall(function() return Rem.History:InvokeServer(nil) end)
 	if not ok or not s or type(res) ~= "table" or type(res.Offers) ~= "table" then return end
@@ -900,8 +900,7 @@ local function refreshBatchGuidesParallel()
 	return got
 end
 
-local function getOwnedSellables(): { any }
-	local out = {}; if not Mods.Items then return out end
+local function getOwnedSellables()= {}; if not Mods.Items then return out end
 	local pd = Util.getPData(); local ex = Util.getEx(pd)
 	local allowed, paidOk = (ex and type(ex.Items) == "table") and ex.Items or { "*" }, (pd.paidOk == true)
 
@@ -918,7 +917,7 @@ local function getOwnedSellables(): { any }
 	end
 
 	local copies, countsByKey = {}, {}
-	local function addCopy(kind: string, cid: string, rawObj: any)
+	local function addCopy(kind, cid, rawObj)
 		if (type(rawObj) == "table" and rawObj.lk) or (kind == "pet" and cid == pd.petId) then return end
 		local thing = Mods.Auction and Mods.Auction.Pick(pd, { k = kind, id = cid, n = 1 }) or nil
 		local key = thing and Mods.Items.KeyOfThing(thing) or nil
@@ -946,7 +945,7 @@ local function getOwnedSellables(): { any }
 	return out
 end
 
-local function isSellBlockedByRules(rarity: string, category: string, isBag: boolean, g: number?, l: number?): (boolean, string?)
+local function isSellBlockedByRules(rarity, category, isBag, g, l)(boolean, string?)
 	local cfg = MemoryDB.config
 	if cfg.rarityAllowSell[rarity] == false then return true, "Sell Off (" .. rarity .. ")" end
 	if cfg.categoryAllow and cfg.categoryAllow[category] == false then return true, "Category Off (" .. category .. ")" end
@@ -954,7 +953,7 @@ local function isSellBlockedByRules(rarity: string, category: string, isBag: boo
 	return false, nil
 end
 
-local function computeInvAskPrice(entry: any, ex: any?): (number, number)
+local function computeInvAskPrice(entry, ex)(number, number)
 	local info = entry.info; local st = MarketDB.stats[Util.glTag(entry.key, entry.g, entry.l)]
 	local online, bg = (info.Kind == "fungible") and Algo.GetOnlinePrior(info) or 0, Util.getBatchGuide(entry.key, info.Kind, entry.g)
 	local mkt = ((st and tonumber(st.market) or 0) > 0 and tonumber(st.market)) or ((st and tonumber(st.recent) or 0) > 0 and tonumber(st.recent)) or ((st and tonumber(st.guide) or 0) > 0 and tonumber(st.guide)) or bg or online
@@ -975,7 +974,7 @@ end
 -- ============================================================================
 -- User Suggestion Manager (Buy / Sell / Focus / Target)
 -- ============================================================================
-local function addUserSuggestion(itemKey: string, name: string, action: string, targetPrice: number?)
+local function addUserSuggestion(itemKey, name, action, targetPrice)
 	if type(MemoryDB.config.userSuggestions) ~= "table" then MemoryDB.config.userSuggestions = {} end
 	local list = MemoryDB.config.userSuggestions
 	for _, sg in ipairs(list) do
@@ -999,7 +998,7 @@ local function addUserSuggestion(itemKey: string, name: string, action: string, 
 	dirty.memory = true; flushJson("memory", true); rebuildRankings(); Runtime.wakeTradeLoop = true; triggerUiRefresh()
 end
 
-local function removeUserSuggestion(sugId: string)
+local function removeUserSuggestion(sugId)
 	local list = MemoryDB.config.userSuggestions
 	if type(list) ~= "table" then return end
 	for i = #list, 1, -1 do
@@ -1023,13 +1022,12 @@ end
 -- ============================================================================
 -- Trading Actions, Race-Free Order Lock, Audit Trail & Post-Mortems
 -- ============================================================================
-local function snapshotBagIds(pd: any, kind: string): { [string]: boolean }
-	local set = {}; local tbl = (kind == "gear") and pd.gear or pd.petBag
+local function snapshotBagIds(pd, kind)= {}; local tbl = (kind == "gear") and pd.gear or pd.petBag
 	if type(tbl) == "table" then for cid in pairs(tbl) do set[cid] = true end end
 	return set
 end
 
-local function findReturnedCopyId(pd: any, kind: string, beforeSet: { [string]: boolean }?, preferredCid: string?, itemKey: string): string?
+local function findReturnedCopyId(pd, kind, beforeSet)?
 	local tbl = (kind == "gear") and pd.gear or pd.petBag; if type(tbl) ~= "table" then return nil end
 	if preferredCid and tbl[preferredCid] ~= nil then return preferredCid end
 	if beforeSet then
@@ -1045,35 +1043,35 @@ local function findReturnedCopyId(pd: any, kind: string, beforeSet: { [string]: 
 	return nil
 end
 
-local function pushUnpairedBuy(itemKey: string, price: number, qty: number) end -- cost lives in costLots
+local function pushUnpairedBuy(itemKey, price, qty) end -- cost lives in costLots
 
-local function recordEquityPoint(pd: any?, ex: any?)
+local function recordEquityPoint(pd, ex)
 	local d = pd or Util.getPData(); local e = ex or Util.getEx(d)
 	local _, liquid, committed = Util.getDeployableBudget(d, e, 0)
 	MemoryDB.equityCurve[#MemoryDB.equityCurve + 1] = { ts = os.time(), eq = liquid + committed, net = Runtime.sessionRealizedNet }
 	dirty.memory = true
 end
 
-local function queueExpressRescan(itemKey: string, info: any, g: number, l: number)
+local function queueExpressRescan(itemKey, info, g, l)
 	if not info then return end
 	table.insert(Runtime.expressQueue, 1, { key = itemKey, info = info, g = g or 0, l = l or 0 })
 end
 
 -- [FIX] Cost book: purchase cost and listing fees live here, not on the listing,
 -- so they survive failed relists, bag re-sells, restarts and missing positions.
-function Util.addLot(key: string, qty: number, price: number, owner: string?)
+function Util.addLot(key, qty, price, owner)
 	LearningDB.costLots = LearningDB.costLots or {}
 	LearningDB.costLots[key] = LearningDB.costLots[key] or {}
 	table.insert(LearningDB.costLots[key], { qty = qty, price = price, own = owner or "bot" })
 	dirty.learning = true
 end
 
-function Util.peekCost(key: string): number?
+function Util.peekCost(key): number?
 	local lots = LearningDB.costLots and LearningDB.costLots[key]
 	return lots and lots[1] and lots[1].price or nil
 end
 
-function Util.takeCost(key: string, qty: number, owner: string?): number
+function Util.takeCost(key, qty, owner
 	local lots = LearningDB.costLots and LearningDB.costLots[key]
 	local total = 0
 	for pass = 1, 2 do -- the seller's own lots first, then any
@@ -1091,20 +1089,20 @@ function Util.takeCost(key: string, qty: number, owner: string?): number
 	return total
 end
 
-function Util.addFee(key: string, fee: number)
+function Util.addFee(key, fee)
 	LearningDB.feeDebt = LearningDB.feeDebt or {}
 	LearningDB.feeDebt[key] = (LearningDB.feeDebt[key] or 0) + fee
 	dirty.learning = true
 end
 
-function Util.takeFees(key: string): number
+function Util.takeFees(key
 	local fee = LearningDB.feeDebt and LearningDB.feeDebt[key] or 0
 	if LearningDB.feeDebt then LearningDB.feeDebt[key] = nil end
 	return fee
 end
 
 -- [EXPOSURE CAP] gems already tied up in one item (held stock + open buys)
-function Util.itemHeld(key: string, ex: any?): number
+function Util.itemHeld(key, ex
 	local held = 0
 	for _, lot in ipairs((LearningDB.costLots and LearningDB.costLots[key]) or {}) do held += lot.qty * lot.price end
 	for _, off in ipairs((ex and ex.Offers) or {}) do
@@ -1115,14 +1113,14 @@ function Util.itemHeld(key: string, ex: any?): number
 	return held
 end
 
-function Util.itemRoom(key: string, pd: any, ex: any): number
+function Util.itemRoom(key, pd, ex
 	local _, liquid, committed = Util.getDeployableBudget(pd, ex, 0)
 	local cap = (liquid + committed + (Runtime.ultraStock or 0)) * (tonumber(MemoryDB.config.maxItemPct) or 25) / 100
 	return math.max(0, cap - Util.itemHeld(key, ex))
 end
 
 -- [PROFIT REPORT]
-function Util.profitReport(): string
+function Util.profitReport(
 	local t, tied, openPL = LearningDB.totals, 0, 0
 	for key, lots in pairs(LearningDB.costLots or {}) do
 		local st = MarketDB.stats[Util.glTag(key, 0, 0)]
@@ -1138,7 +1136,7 @@ function Util.profitReport(): string
 		Util.fmtCompact(tied), Util.fmtCompact(openPL))
 end
 
-function Util.lossHit(): boolean
+function Util.lossHit(
 	local lim = tonumber(MemoryDB.config.lossLimit) or 0
 	if lim <= 0 then
 		local curve = MemoryDB.equityCurve
@@ -1147,17 +1145,17 @@ function Util.lossHit(): boolean
 	return lim > 0 and ((LearningDB.tradeDaily or {})[os.date("%Y-%m-%d")] or 0) <= -lim
 end
 
-function Util.botAllowed(): boolean
+function Util.botAllowed(
 	return not Runtime.manualMode and not MemoryDB.config.paper
 end
 
-function Util.ownerOf(id: string): string
+function Util.ownerOf(id
 	local v = (MemoryDB.config.manualOffers or {})[id]
 	return v == true and "you" or v or "bot"
 end
 
 -- stock you or a strategy bought: bag auto-sell must leave it alone
-function Util.reserved(key: string): number
+function Util.reserved(key
 	local n = 0
 	for _, lot in ipairs((LearningDB.costLots and LearningDB.costLots[key]) or {}) do
 		if lot.own and lot.own ~= "bot" then n += lot.qty end
@@ -1168,7 +1166,7 @@ end
 -- [ORDER GATEWAY] every order in the script passes through here
 do
 	local raw = Rem.Place
-	Rem.Place = { InvokeServer = function(_, payload: any)
+	Rem.Place = { InvokeServer = function(_, payload)
 		if MemoryDB.config.paper then return false, "paper mode is on" end
 		if payload.Side == "buy" then
 			if Util.lossHit() then return false, "daily loss limit reached" end
@@ -1194,19 +1192,19 @@ do
 	end }
 end
 
-function Util.crashing(key: string): boolean
+function Util.crashing(key
 	local st = MarketDB.stats[Util.glTag(key, 0, 0)]
 	local ev = st and st.movementEvents
 	return ev ~= nil and #ev >= 6 and ev[#ev].c < ev[#ev - 5].c * 0.85
 end
 
-function Util.queueOrder(side: string, it: any, price: number, qty: number)
+function Util.queueOrder(side, it, price, qty)
 	MemoryDB.config.queue = MemoryDB.config.queue or {}
 	table.insert(MemoryDB.config.queue, { side = side, key = it.key, g = it.g, l = it.l, copyId = it.copyId, price = price, qty = qty, t = os.time() })
 	dirty.memory = true
 end
 
-local function recordCompletedFlip(itemKey: string, buyP: number, sellP: number, qty: number, fee: number, tax: number, net: number, holdSec: number, pos: any)
+local function recordCompletedFlip(itemKey, buyP, sellP, qty, fee, tax, net, holdSec, pos)
 	local perf = Util.getPerf(itemKey)
 	perf.sellCount += 1; perf.totalNet += net
 	local isBagSale = (pos and pos.isInvSell == true) and (buyP <= 0)
@@ -1263,10 +1261,10 @@ local function recordCompletedFlip(itemKey: string, buyP: number, sellP: number,
 	recordEquityPoint(); dirty.learning = true; flushJson("learning", true); flushJson("memory", true); Runtime.uiDirty.logs = true
 end
 
-local function placeSellOrderDirect(itemKey: string, info: any, qty: number, sellPrice: number, posData: any, copyId: string?): boolean
+local function placeSellOrderDirect(itemKey, info, qty, sellPrice, posData, copyId)
 	local pdNow = Util.getPData(); local exNow = Util.getEx(pdNow)
 	if not exNow or (exNow.SlotsUsed or 0) >= (exNow.SlotCap or 3) then return false end
-	local payload: any = { Side = "sell", ItemKey = itemKey, Qty = qty, Price = sellPrice }
+	local payload = { Side = "sell", ItemKey = itemKey, Qty = qty, Price = sellPrice }
 	if copyId then payload.CopyId = copyId; payload.Qty = 1 end
 
 	local feeNeeded = Util.getSellFee(info, payload.Qty, exNow)
@@ -1304,7 +1302,7 @@ local function placeSellOrderDirect(itemKey: string, info: any, qty: number, sel
 	return false
 end
 
-local function queueOrPlaceSell(itemKey: string, info: any, qty: number, sellPrice: number, posData: any, copyId: string?, skipConfirm: boolean?)
+local function queueOrPlaceSell(itemKey, info, qty, sellPrice, posData, copyId, skipConfirm)
 	local rarity, rarCol = Algo.ResolveRarity(info, Mods.Pets, Mods.Equip, Mods.Defs, Mods.Meta)
 	local blocked, why = isSellBlockedByRules(rarity, Algo.ResolveCategory(info), posData.isInvSell == true, posData.g, posData.l)
 	if blocked then pushDecision(string.format("Skipped Sell %s (%s)", info.Name, why or "Locked"), rarCol); return end
@@ -1320,7 +1318,7 @@ local function queueOrPlaceSell(itemKey: string, info: any, qty: number, sellPri
 	placeSellOrderDirect(itemKey, info, qty, sellPrice, posData, copyId)
 end
 
-local function relistReturnedInventory(itemKey: string, info: any, qtyReturned: number, pos: any, beforeIds: { [string]: boolean }?)
+local function relistReturnedInventory(itemKey, info, qtyReturned, pos, beforeIds)
 	if not info or not pos then return end
 	task.wait(0.20)
 	local pdNow = Util.getPData(); local exNow = Util.getEx(pdNow)
@@ -1599,7 +1597,7 @@ local function manageLivePositions()
 	if not okErr then warn("[APL Manage]", err) end
 end
 
-local function executeSelectedInventorySells(manualTrigger: boolean?)
+local function executeSelectedInventorySells(manualTrigger)
 	if not Util.botAllowed() then return end
 	if (not MemoryDB.config.autoSellStartup and not manualTrigger) then return end
 	if Mods.Flags and Mods.Flags.Enabled and not Mods.Flags.Enabled:Get() then return end
@@ -1729,7 +1727,7 @@ local function executeNextTradeIfFree()
 			end
 		end
 
-		local payload: any = { Side = "buy", ItemKey = cand.key, Qty = finalQty, Price = finalBuyPrice }
+		local payload = { Side = "buy", ItemKey = cand.key, Qty = finalQty, Price = finalBuyPrice }
 		if info.Kind == "graded" then payload.MinGrade = cand.g; payload.MinLevel = cand.l end
 
 		Runtime.botStatus = cand.actionLabel; Runtime.processStage = cand.isProbe and "PLACING PROBE" or "PLACING BUY"
@@ -1771,8 +1769,8 @@ end
 -- ============================================================================
 -- Whole-Pool Concurrent Scanner Queues + High-Frequency Snipe Watch
 -- ============================================================================
-local fullPoolQueue: { { key: string, info: any, g: number, l: number } } = {}
-local hotWatchQueue: { { key: string, info: any, g: number, l: number } } = {}
+local fullPoolQueue = {}
+local hotWatchQueue = {}
 local poolCursor, hotCursor, queueStepCount = 1, 1, 0
 
 local function buildWholePoolQueues()
@@ -1804,7 +1802,7 @@ local function buildWholePoolQueues()
 	poolCursor, hotCursor = 1, 1
 end
 
-local function popNextScanJob(isSnipeWorker: boolean?)
+local function popNextScanJob(isSnipeWorker)
 	if #Runtime.expressQueue > 0 then return table.remove(Runtime.expressQueue, 1), false end
 	if isSnipeWorker and #hotWatchQueue > 0 then
 		hotCursor = (hotCursor % #hotWatchQueue) + 1; return hotWatchQueue[hotCursor], false
@@ -1825,7 +1823,7 @@ end
 -- ============================================================================
 local u2, u2n, FNT = UDim2.fromOffset, UDim2.new, Enum.Font.GothamBold
 local UI = {
-	tw = function(obj: Instance, t: number, props: { [string]: any }) pcall(function() TweenService:Create(obj, TweenInfo.new(t, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play() end) end,
+	tw = function(obj: Instance, t, props: {}) pcall(function() TweenService:Create(obj, TweenInfo.new(t, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), props):Play() end) end,
 	corner = function(p, r) local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, r or 6); c.Parent = p; return c end,
 	stroke = function(p, col, th) local s = Instance.new("UIStroke"); s.Color = col or PAL.border; s.Thickness = th or 1; s.Parent = p; return s end,
 	lbl = function(parent, txt, sz, pos, ts, col, align)
@@ -1842,10 +1840,10 @@ local UI = {
 		b.MouseLeave:Connect(function() UI.hoverLeave(b, origColor, b.Size) end)
 		return b
 	end,
-	linePool = function(parent: Frame, count: number, z: number)
+	linePool = function(parent: Frame, count, z)
 		local pool = {}; for i = 1, count do local f = Instance.new("Frame"); f.BorderSizePixel = 0; f.AnchorPoint = Vector2.new(0.5, 0.5); f.Visible = false; f.ZIndex = z or 3; f.Parent = parent; pool[i] = f end; return pool
 	end,
-	setLine = function(seg: Frame, x1: number, y1: number, x2: number, y2: number, col: Color3, thick: number?)
+	setLine = function(seg: Frame, x1, y1, x2, y2, col: Color3, thick)
 		local dx, dy = x2 - x1, y2 - y1; local len = math.sqrt(dx * dx + dy * dy)
 		if len < 0.5 then seg.Visible = false; return end
 		seg.Visible = true; seg.BackgroundColor3 = col; seg.Position = u2((x1 + x2) / 2, (y1 + y2) / 2); seg.Size = u2(len, thick or 2); seg.Rotation = math.deg(math.atan2(dy, dx))
@@ -2004,13 +2002,13 @@ local UI = {
 	end,
 }
 
-	local refreshUiCbs: { () -> () } = {}
+	local refreshUiCbs = {}
 triggerUiRefresh = function() for _, fn in ipairs(refreshUiCbs) do pcall(fn) end end
 
 -- ============================================================================
 -- TAB 1: 🎛️ CONTROLS (Speed Horizon Modes, Strategy Modes, Presets & Toggles)
 -- ============================================================================
-local function buildControlsTab(pg: Frame)
+local function buildControlsTab(pg)
 	UI.lbl(pg, "TRADING COMMAND CENTER", u2(220, 16), u2(8, 4), 11, PAL.gold)
 	local calLbl = UI.lbl(pg, "", u2(250, 16), u2(236, 4), 9, PAL.amber)
 	local skipCalBtn = UI.btn(pg, "SKIP WAIT", u2(82, 18), u2(496, 3), PAL.card, PAL.gold, function()
@@ -2078,7 +2076,7 @@ local function buildControlsTab(pg: Frame)
 	end
 
 	-- 4 Quick Playstyle Preset Buttons
-	local function applyPreset(name: string)
+	local function applyPreset(name)
 		if name == "SMALL" then
 			MemoryDB.config.mode = "STEADY_FAST"; MemoryDB.config.speedMode = "MINUTES"; MemoryDB.config.allowPriceProbing = true; MemoryDB.config.strictConfidence = false; MemoryDB.config.compoundBudget = true
 		elseif name == "AFK" then
@@ -2139,7 +2137,7 @@ local function buildControlsTab(pg: Frame)
 
 	local stratDesc = UI.lbl(pg, "", u2(572, 60), u2(6, 336), 9, PAL.dim); stratDesc.TextWrapped = true; stratDesc.TextYAlignment = Enum.TextYAlignment.Top
 
-	return function(pol: any)
+	return function(pol)
 		local scanned = 0; for _ in pairs(Runtime.calibration.scannedThisRun) do scanned += 1 end
 		if Runtime.calibration.ready then
 			calLbl.Text = "MARKET READY (INSURANCE ACTIVE)"; calLbl.TextColor3 = PAL.emerald; skipCalBtn.Visible = false
@@ -2184,7 +2182,7 @@ end
 -- ============================================================================
 -- TAB 2: 📊 DASHBOARD (Movement-Only Graphs — Moves Strictly on Real Change!)
 -- ============================================================================
-local function buildDashboardTab(pg: Frame)
+local function buildDashboardTab(pg)
 	local kpiCards = {}
 	for i, km in ipairs({
 		{ title = "RUN TIME & PACE", x = 6, w = 148 }, { title = "CAPITAL & SLOTS", x = 158, w = 138 },
@@ -2199,7 +2197,7 @@ local function buildDashboardTab(pg: Frame)
 	local sentBuy = Instance.new("Frame"); sentBuy.Size = u2n(0.5, 0, 1, 0); sentBuy.BackgroundColor3 = PAL.emerald; sentBuy.BorderSizePixel = 0; sentBuy.Parent = sentBg; UI.corner(sentBuy, 3)
 	local stratStrip = UI.lbl(pg, "", u2(574, 14), u2(6, 58), 8, PAL.gold)
 
-	local function mkGraphCard(x: number, title: string)
+	local function mkGraphCard(x, title)
 		local c = Instance.new("Frame"); c.Size = u2(186, 108); c.Position = u2(x, 73); c.BackgroundColor3 = PAL.black; c.BorderSizePixel = 0; c.ClipsDescendants = true; c.Parent = pg
 		UI.corner(c, 5); UI.stroke(c, PAL.border, 1)
 		return c, UI.lbl(c, title, u2(114, 13), u2(6, 3), 8, PAL.gold), UI.lbl(c, "--", u2(66, 13), u2(96, 3), 8, PAL.emerald, Enum.TextXAlignment.Right),
@@ -2260,15 +2258,15 @@ local function buildDashboardTab(pg: Frame)
 	for i = 1, 9 do
 		local colIdx, rowIdx = (i - 1) % 3, math.floor((i - 1) / 3)
 		local t = UI.btn(mapBox, "", u2(88, 50), u2(6 + colIdx * 92, 5 + rowIdx * 54), PAL.card, PAL.text, nil)
-		t.Visible = false; local s = UI.stroke(t, PAL.border, 1); local boundTag = { tag = nil :: string? }
+		t.Visible = false; local s = UI.stroke(t, PAL.border, 1); local boundTag = { tag = nil }
 		t.MouseButton1Click:Connect(function() if boundTag.tag then Runtime.inspectedTag = boundTag.tag; Runtime.dashGraph3Mode = "ITEM"; triggerUiRefresh() end end)
 		mapTiles[i] = { btn = t, stroke = s, ref = boundTag, name = UI.lbl(t, "", u2(80, 12), u2(4, 2), 9, PAL.text), role = UI.lbl(t, "", u2(80, 11), u2(4, 14), 8, PAL.gold), stat = UI.lbl(t, "", u2(80, 11), u2(4, 25), 8, PAL.emerald), price = UI.lbl(t, "", u2(80, 11), u2(4, 36), 8, PAL.dim) }
 	end
 
 	local ongoingBox = Instance.new("ScrollingFrame"); ongoingBox.Size = u2(284, 170); ongoingBox.Position = u2(296, 229)
-	ongoingBox.BackgroundColor3 = PAL.black; ongoingBox.BorderSizePixel = 0; ongoingBox.ScrollBarThickness = 4
+	ongoingBox.BackgroundColor3 = PAL.black; ongoingBox.BorderSizePixel = 0; ongoingBox.Scr
 	UI.glowStroke(ongoingBox, 1, 1.5)
-	UI.goldDust(ongoingBox, 1, 1, 5, 0.3); ongoingBox.AutomaticCanvasSize = Enum.AutomaticSize.Y; ongoingBox.CanvasSize = u2n(); ongoingBox.Parent = pg
+	UI.goldDust(ongoingBox, 1, 1, 5, 0.3)ollBarThickness = 4; ongoingBox.AutomaticCanvasSize = Enum.AutomaticSize.Y; ongoingBox.CanvasSize = u2n(); ongoingBox.Parent = pg
 	UI.corner(ongoingBox, 6); UI.stroke(ongoingBox, PAL.border, 1); Instance.new("UIListLayout", ongoingBox).Padding = UDim.new(0, 4)
 	local ongoingRows = {}
 	for i = 1, 8 do
@@ -2278,7 +2276,7 @@ local function buildDashboardTab(pg: Frame)
 		ongoingRows[i] = { frame = row, txt = UI.lbl(row, "", u2n(1, -10, 0, 16), u2(5, 2), 9, PAL.text), tm = UI.lbl(row, "", u2n(1, -10, 0, 12), u2(5, 18), 8, PAL.gold), fill = pFill }
 	end
 
-	local function drawSeries(pool, arr: { number }, padL, padT, gW, gH, colPos: Color3, colNeg: Color3?, zeroVal: number?)
+	local function drawSeries(pool, arr)
 		local n = #arr; if n < 2 then for _, f in ipairs(pool) do f.Visible = false end; return 0, 0, nil, nil end
 		local minV, maxV = arr[1], arr[1]; for _, v in ipairs(arr) do if v < minV then minV = v end; if v > maxV then maxV = v end end
 		if zeroVal then minV = math.min(minV, zeroVal); maxV = math.max(maxV, zeroVal) end; if maxV <= minV then maxV = minV + 10 end
@@ -2295,7 +2293,7 @@ local function buildDashboardTab(pg: Frame)
 		return realMin, realMax, lx, ly
 	end
 
-	return function(pd: any, ex: any, pol: any)
+	return function(pd, ex, pol)
 		local _, liquid, committed = Util.getDeployableBudget(pd, ex, 0)
 		local usable = Util.getDeployableBudget(pd, ex, pol.reserveFloor, pol.effCap)
 		local tot = LearningDB.totals
@@ -2442,10 +2440,10 @@ end
 -- ============================================================================
 -- TAB 3: 📉 CHARTS (3 Switchable Views: Market Multi-Stock | Predictions | Algo & Suggestions)
 -- ============================================================================
-local function buildChartsView1(pg: Frame)
-	local plottedCache: { any } = {}
-	local hitPts: { { x: number, y: number, ser: any, blkIdx: number } } = {}
-	local activePopup = { ser = nil :: any, expiresAt = 0, id = 0 }
+local function buildChartsView1(pg)
+	local plottedCache = {}
+	local hitPts = {}
+	local activePopup = { ser = nil, expiresAt = 0, id = 0 }
 
 	local styleBtn = UI.btn(pg, "LINES", u2(64, 21), u2(6, 0), PAL.gold, PAL.black, function()
 		MemoryDB.config.chartStyle = (MemoryDB.config.chartStyle == "LINES") and "BLOCKS" or "LINES"; dirty.memory = true; Runtime.uiDirty.charts = true; triggerUiRefresh()
@@ -2521,7 +2519,7 @@ local function buildChartsView1(pg: Frame)
 	local popStat2 = UI.lbl(popup, "--", u2(212, 13), u2(6, 34), 8, PAL.dim); popStat2.ZIndex = 11
 	local popStat3 = UI.lbl(popup, "--", u2(212, 13), u2(6, 48), 8, PAL.emerald); popStat3.ZIndex = 11
 
-	local function actPopupSug(action: string)
+	local function actPopupSug(action)
 		local s = activePopup.ser; if not s then return end
 		local targetPx = nil
 		if action == "TARGET" then
@@ -2539,7 +2537,7 @@ local function buildChartsView1(pg: Frame)
 		if activePopup.ser then MemoryDB.config.chartFocusKey = activePopup.ser.key; MemoryDB.config.chartScope = "STOCK"; Runtime.uiDirty.charts = true; triggerUiRefresh() end
 	end).ZIndex = 11
 
-	local function openPopupAt(ser: any, lx: number, ly: number)
+	local function openPopupAt(ser, lx, ly)
 		activePopup.ser = ser; activePopup.expiresAt = os.clock() + 20; activePopup.id += 1
 		local myId = activePopup.id
 		local px = math.clamp(lx + 10, 4, 576 - 228)
@@ -2586,7 +2584,7 @@ local function buildChartsView1(pg: Frame)
 	for i = 1, 6 do
 		local b = UI.btn(pg, "", u2(92, 28), u2(6 + (i - 1) * 96, 330), PAL.card, PAL.text, nil)
 		b.TextSize = 8; b.Visible = false
-		local ref = { ser = nil :: any }
+		local ref = { ser = nil }
 		b.MouseButton1Click:Connect(function() if ref.ser then openPopupAt(ref.ser, 20 + (i - 1) * 60, 140) end end)
 		legBtns[i] = { btn = b, ref = ref }
 	end
@@ -2641,7 +2639,7 @@ local function buildChartsView1(pg: Frame)
 		yMaxL.Text = string.format("%+.1f%%", maxV); yMidL.Text = string.format("%+.1f%%", (minV + maxV) / 2); yMinL.Text = string.format("%+.1f%%", minV)
 
 		local gL, gT, gW, gH = 14, 14, 548, 246
-		local function toY(val: number): number return gT + (1 - (val - minV) / (maxV - minV)) * gH end
+		local function toY(val) return gT + (1 - (val - minV) / (maxV - minV)) * gH end
 
 		-- Indicators (S/R, EMA, BB, VOL)
 		local indIdx = 1
@@ -2649,7 +2647,7 @@ local function buildChartsView1(pg: Frame)
 			if indIdx <= #indPool then UI.setLine(indPool[indIdx], gL, toY(meta.srHi), gL + gW, toY(meta.srHi), PAL.crimson, 1); indIdx += 1 end
 			if indIdx <= #indPool then UI.setLine(indPool[indIdx], gL, toY(meta.srLo), gL + gW, toY(meta.srLo), PAL.emerald, 1); indIdx += 1 end
 		end
-		local function drawInd(arr: { number }?, col: Color3)
+		local function drawInd(arr)
 			if not arr or #arr < 2 then return end
 			for i = 1, #arr - 1 do
 				if indIdx > #indPool then break end
@@ -2717,7 +2715,7 @@ local function buildChartsView1(pg: Frame)
 	end
 end
 
-local function buildChartsView2(pg: Frame)
+local function buildChartsView2(pg)
 	local b30s = UI.btn(pg, "30s", u2(44, 22), u2(6, 0), PAL.card, PAL.text, function() MemoryDB.config.predHorizon = "30s"; dirty.memory = true; Runtime.uiDirty.charts = true; triggerUiRefresh() end)
 	local b1m  = UI.btn(pg, "1m",  u2(44, 22), u2(54, 0), PAL.card, PAL.text, function() MemoryDB.config.predHorizon = "1m"; dirty.memory = true; Runtime.uiDirty.charts = true; triggerUiRefresh() end)
 	local b1h  = UI.btn(pg, "1h",  u2(44, 22), u2(102, 0), PAL.card, PAL.text, function() MemoryDB.config.predHorizon = "1h"; dirty.memory = true; Runtime.uiDirty.charts = true; triggerUiRefresh() end)
@@ -2797,7 +2795,7 @@ local function buildChartsView2(pg: Frame)
 	end
 end
 
-local function buildChartsView3(pg: Frame)
+local function buildChartsView3(pg)
 	-- 3-Panel Display (Not a graph): Thoughts on Suggestions | Learned Patterns | Manage & Delete Suggestions
 	local p1 = Instance.new("Frame"); p1.Size = u2(284, 174); p1.Position = u2(6, 0); p1.BackgroundColor3 = PAL.black; p1.BorderSizePixel = 0; p1.Parent = pg; UI.corner(p1, 6); UI.stroke(p1, PAL.border, 1)
 	UI.lbl(p1, "1) ALGO DECISIONS ON YOUR SUGGESTIONS", u2(272, 16), u2(6, 3), 8, PAL.gold)
@@ -2822,7 +2820,7 @@ local function buildChartsView3(pg: Frame)
 	local p3Rows = {}
 	for i = 1, 6 do
 		local r = Instance.new("Frame"); r.Size = u2(564, 24); r.Position = u2(6, 24 + (i - 1) * 26); r.BackgroundColor3 = PAL.card; r.BorderSizePixel = 0; r.Visible = false; r.Parent = p3; UI.corner(r, 4)
-		local ref = { id = nil :: string? }
+		local ref = { id = nil }
 		UI.btn(r, "DEL", u2(42, 18), u2(516, 3), PAL.crimson, PAL.text, function() if ref.id then removeUserSuggestion(ref.id) end end)
 		p3Rows[i] = { frame = r, ref = ref, txt = UI.lbl(r, "", u2(506, 24), u2(6, 0), 9, PAL.text) }
 	end
@@ -2862,7 +2860,7 @@ local function buildChartsView3(pg: Frame)
 end
 
 -- [SHARED CANDLE CHART] used by the Charts tab and Manual Mode
-function Util.icon(parent: any, key: string, x: number, y: number, size: number): any
+function Util.icon(parent, key, x, y, size
 	local info, img = Util.parseKey(key), nil
 	pcall(function()
 		for _, field in ipairs({ "Icon", "Image", "ImageId", "Thumbnail" }) do
@@ -2872,7 +2870,7 @@ function Util.icon(parent: any, key: string, x: number, y: number, size: number)
 			if img then break end
 		end
 	end)
-	local f: any = Instance.new(img and "ImageLabel" or "TextLabel")
+	local f = Instance.new(img and "ImageLabel" or "TextLabel")
 	f.Size = u2(size, size); f.Position = u2(x, y); f.BackgroundColor3 = PAL.black; f.BorderSizePixel = 0; f.ZIndex = 3
 	if img then f.Image = img
 	else
@@ -2887,7 +2885,7 @@ end
 -- axis with ticks, thin wicks, solid fixed-width bodies, time labels, padding.
 local TF_KEEP = { ["60"] = 360, ["300"] = 576, ["1800"] = 672 } -- 6h, 2 days, 14 days
 
-function Util.addCandle(st: any, at: number, price: number, listed: number)
+function Util.addCandle(st, at, price, listed)
 	if price <= 0 then return end
 	st.tf = st.tf or {}
 	for name, keep in pairs(TF_KEEP) do
@@ -2906,7 +2904,7 @@ function Util.addCandle(st: any, at: number, price: number, listed: number)
 end
 
 -- price reading for the open chart only: it does not feed the bot's statistics
-function Util.liveRead(it: any): any
+function Util.liveRead(it
 	local st = MarketDB.stats[it.tag]
 	if not st then return nil end
 	local ok, sent, res = pcall(function() return Rem.Guide:InvokeServer(it.key, it.g, it.l) end)
@@ -2924,7 +2922,7 @@ function Util.liveRead(it: any): any
 end
 
 -- fill in candles older than the recorded ones from the saved price changes
-function Util.backfill(st: any)
+function Util.backfill(st)
 	if not st then return end
 	st.tf = st.tf or {}
 	local old = { tf = {} }
@@ -2942,7 +2940,7 @@ function Util.backfill(st: any)
 end
 
 -- save real 1m / 5m / 30m candles for items you view, hold or watch
-function Util.recordCandles(tag: string, st: any, at: number?, px: number?, listed: number?)
+function Util.recordCandles(tag, st, at, px, listed)
 	local cfg = MemoryDB.config
 	local key = st.key
 	local lots = LearningDB.costLots and LearningDB.costLots[key]
@@ -2954,7 +2952,7 @@ function Util.recordCandles(tag: string, st: any, at: number?, px: number?, list
 end
 
 -- charts only show points from chartsSince on; nothing is removed from the files
-function Util.recent(list: any, field: string?): any
+function Util.recent(list, field
 	local since = MarketDB.chartsSince or 0
 	if since == 0 then return list or {} end
 	local out = {}
@@ -2964,7 +2962,7 @@ function Util.recent(list: any, field: string?): any
 	return out
 end
 
-function Util.chartStats(): any
+function Util.chartStats(
 	if (MarketDB.chartsSince or 0) == 0 then return MarketDB.stats end
 	local out = {}
 	for tag, st in pairs(MarketDB.stats) do
@@ -2975,7 +2973,7 @@ function Util.chartStats(): any
 	return out
 end
 
-function Util.savePoint(name: string, v: number)
+function Util.savePoint(name, v)
 	MemoryDB.graph = MemoryDB.graph or {}
 	local list = MemoryDB.graph[name] or {}
 	MemoryDB.graph[name] = list
@@ -3030,8 +3028,8 @@ function Util.startupCharts()
 	end
 end
 
-local function chartSeries(st: any, tf: string): ({ any }, string, boolean)
-	local function build(name: string)
+local function chartSeries(st, tf)({ any }, string, boolean)
+	local function build(name)
 		local out, real, sec = {}, 0, tonumber(name)
 		local since = MarketDB.chartsSince or 0
 		for _, c in ipairs((st.tf and st.tf[name]) or {}) do
@@ -3141,16 +3139,16 @@ Util.CHART_THEMES = {
 }
 Util.CHART_THEME_ORDER = { "CLASSIC", "GOLD", "SLATE", "MIDNIGHT", "INDIGO" }
 
-function Util.candleChart(holder: any, tag: string, W: number?, H: number?, o: any): number
+function Util.candleChart(holder, tag, W, H, o
 	local cfg = MemoryDB.config
 	cfg.chartWatch = cfg.chartWatch or {}
 	cfg.chartWatch[tag] = os.time()
 
-	local function getDims(opts: any)
+	local function getDims(opts)
 		local sc = ((Runtime.uiScale and Runtime.uiScale > 0) and Runtime.uiScale or 1) * ((opts and opts.scale) or 1)
 		local auto = (opts and opts.autoSize) or (W == nil) or (H == nil)
-		local totalW = auto and math.max(240, math.floor(holder.AbsoluteSize.X / sc)) or ((W :: number) + 64)
-		local totalH = auto and math.max(150, math.floor(holder.AbsoluteSize.Y / sc)) or (H :: number)
+		local totalW = auto and math.max(240, math.floor(holder.AbsoluteSize.X / sc)) or ((W) + 64)
+		local totalH = auto and math.max(150, math.floor(holder.AbsoluteSize.Y / sc)) or (H)
 		local hideHud = opts and opts.hideHud == true
 		local LX = hideHud and 4 or 22
 		local TOP = (opts and opts.topPad) or (hideHud and 18 or (opts and opts.compact and 18 or 34))
@@ -3162,7 +3160,7 @@ function Util.candleChart(holder: any, tag: string, W: number?, H: number?, o: a
 	end
 
 	Util.chartStates = Util.chartStates or {}
-	local S: any = Util.chartStates[holder]
+	local S = Util.chartStates[holder]
 	if not S then
 		local totalW, totalH, LX, TOP, AXIS, PW, PH = getDims(o)
 		S = { tool = "cross", zoom = o.zoom, back = o.back, czoom = o.zoom, passed = o.back, returned = o.back,
@@ -3662,10 +3660,9 @@ function Util.candleView(pg: Frame, switchTab: ((string) -> ())?): () -> ()
 	drawer.BackgroundColor3 = PAL.obsidian; drawer.BackgroundTransparency = 0.08; drawer.BorderSizePixel = 0; drawer.Visible = false; drawer.ZIndex = 15; drawer.Parent = main
 	UI.corner(drawer, 6); UI.stroke(drawer, PAL.goldDim, 1)
 	local search = Instance.new("TextBox"); search.Size = u2(170, 18); search.Position = u2(6, 4); search.PlaceholderText = "Search stocks…"; search.Text = ""
-	search.BackgroundColor3 = PAL.card; search.TextColor3 = PAL.text; search.Font = FNT; search.TextSize = 10; search.ClearTextOnFocus = false; search.ZIndex = 16
+	search.BackgroundColor3 = PAL.card; search.TextColor3 = PAL.text; search.Font = FNT; search.TextSize = 10; search.ClearTextOnFocus = false; search.ZIn
 	UI.glowStroke(search, 1, 1.5)
-	UI.goldDust(search, 1, 1, 2, 0.15)
-	search.Parent = drawer
+	UI.goldDust(search, 1, 1, 2, 0.15)dex = 16; search.Parent = drawer
 	UI.corner(search, 4); UI.stroke(search, PAL.border, 1)
 	search:GetPropertyChangedSignal("Text"):Connect(redraw)
 	local count = UI.lbl(drawer, "", u2n(1, -210, 0, 18), u2(182, 4), 9, PAL.dim, Enum.TextXAlignment.Right); count.ZIndex = 16
@@ -3676,7 +3673,7 @@ function Util.candleView(pg: Frame, switchTab: ((string) -> ())?): () -> ()
 	UI.goldDust(strip, 1, 1, 5, 0.3)
 	local chips = {}
 	for i = 1, 80 do
-		local ref = { row = nil :: any }
+		local ref = { row = nil }
 		local b = UI.btn(strip, "", u2(118, 40), u2((i - 1) * 124, 0), PAL.card, PAL.text, function()
 			local r = ref.row
 			if r then selTag, lastKey, back = r.tag, r.key, 0; MemoryDB.config.chartFocusKey = r.key; dirty.memory = true; showDrawer = false; redraw() end
@@ -3742,7 +3739,7 @@ function Util.candleView(pg: Frame, switchTab: ((string) -> ())?): () -> ()
 	end
 end
 
-local function buildChartsTab(pg: Frame, switchTab: ((string) -> ())?)
+local function buildChartsTab(pg, switchTab((string) -> ())?)
 	local v1 = Instance.new("Frame"); v1.Size = UDim2.fromScale(1, 1); v1.BackgroundTransparency = 1; v1.Parent = pg
 	local v2 = Instance.new("Frame"); v2.Size = UDim2.fromScale(1, 1); v2.Position = u2(0, 26); v2.BackgroundTransparency = 1; v2.Visible = false; v2.Parent = pg
 	local v3 = Instance.new("Frame"); v3.Size = UDim2.fromScale(1, 1); v3.Position = u2(0, 26); v3.BackgroundTransparency = 1; v3.Visible = false; v3.Parent = pg
@@ -3776,7 +3773,7 @@ end
 -- ============================================================================
 -- NEW TAB: 🎨 CHART HUB (Chart Selection — All 6 TradingView Types + Themes)
 -- ============================================================================
-local function buildChartSelectTab(pg: Frame, switchTab: ((string) -> ())?)
+local function buildChartSelectTab(pg, switchTab((string) -> ())?)
 	local cfg = MemoryDB.config
 	local function markDirty() dirty.memory = true; Runtime.uiDirty.charts = true; triggerUiRefresh() end
 
@@ -3894,7 +3891,7 @@ local function buildChartSelectTab(pg: Frame, switchTab: ((string) -> ())?)
 	UI.goldDust(strip, 1, 1, 5, 0.3)
 	local chips = {}
 	for i = 1, 60 do
-		local ref = { row = nil :: any }
+		local ref = { row = nil }
 		local b = UI.btn(strip, "", u2(124, 40), u2((i - 1) * 130, 0), PAL.card, PAL.text, function()
 			local r = ref.row
 			if r then cfg.chartFocusKey = r.key; markDirty() end
@@ -3971,7 +3968,7 @@ local function buildChartSelectTab(pg: Frame, switchTab: ((string) -> ())?)
 		end
 	end
 end
-local function buildActivityTab(pg: Frame, switchTab: (string) -> ())
+local function buildActivityTab(pg, switchTab(string) -> ())
 	local moverCards = {}
 	for i, mMeta in ipairs({
 		{ title = "🔥 TOP VOLUME / HR", x = 6, col = PAL.gold },
@@ -3979,7 +3976,7 @@ local function buildActivityTab(pg: Frame, switchTab: (string) -> ())
 		{ title = "📉 BIGGEST DUMP",    x = 390, col = PAL.amber },
 	}) do
 		local b = UI.btn(pg, "", u2(186, 52), u2(mMeta.x, 6), PAL.card, PAL.text, nil); UI.stroke(b, PAL.border, 1)
-		local ref = { row = nil :: any }
+		local ref = { row = nil }
 		b.MouseButton1Click:Connect(function() if ref.row then Runtime.inspectedTag = ref.row.tag; Runtime.dashGraph3Mode = "ITEM"; switchTab("📊 DASHBOARD") end end)
 		moverCards[i] = { ref = ref, tL = UI.lbl(b, mMeta.title, u2(176, 14), u2(6, 3), 8, mMeta.col), vL = UI.lbl(b, "--", u2(176, 16), u2(6, 18), 10, PAL.text), sL = UI.lbl(b, "--", u2(176, 14), u2(6, 35), 8, PAL.dim) }
 	end
@@ -4002,7 +3999,7 @@ local function buildActivityTab(pg: Frame, switchTab: (string) -> ())
 	for i = 1, 35 do
 		local row = Instance.new("Frame"); row.Size = u2n(1, -6, 0, 26); row.BackgroundColor3 = PAL.card; row.BorderSizePixel = 0; row.Visible = false; row.Parent = scroll; UI.corner(row, 4)
 		local badge = UI.lbl(row, "", u2(68, 18), u2(4, 4), 8, PAL.black, Enum.TextXAlignment.Center); badge.BackgroundTransparency = 0; UI.corner(badge, 3)
-		local ref = { key = nil :: string?, g = 0, l = 0 }
+		local ref = { key = nil, g = 0, l = 0 }
 		UI.btn(row, "📈", u2(24, 20), u2n(1, -28, 0, 3), PAL.obsidian, PAL.gold, function()
 			if ref.key then MemoryDB.config.chartFocusKey = ref.key; MemoryDB.config.chartScope = "STOCK"; MemoryDB.config.chartViewMode = 1; switchTab("📉 CHARTS") end
 		end)
@@ -4045,7 +4042,7 @@ local function buildActivityTab(pg: Frame, switchTab: (string) -> ())
 	end
 end
 
-local function buildMarketTab(pg: Frame, switchTab: (string) -> ())
+local function buildMarketTab(pg, switchTab(string) -> ())
 	local rarBtn = UI.btn(pg, "RAR: ALL", u2(106, 22), u2(6, 6), PAL.card, PAL.gold, function()
 		local ord = { "ALL" }; for _, r in ipairs(Algo.RARITY_LIST) do ord[#ord + 1] = r end
 		MemoryDB.config.marketRarityFilter = ord[((table.find(ord, MemoryDB.config.marketRarityFilter) or 1) % #ord) + 1]; dirty.memory = true; Runtime.uiDirty.market = true; triggerUiRefresh()
@@ -4073,7 +4070,7 @@ local function buildMarketTab(pg: Frame, switchTab: (string) -> ())
 		local row = Instance.new("Frame"); row.Size = u2n(1, -6, 0, 34); row.BackgroundColor3 = PAL.card; row.BorderSizePixel = 0; row.Visible = false; row.Parent = scroll; UI.corner(row, 4); UI.stroke(row, PAL.border, 1)
 		local rb = UI.lbl(row, "", u2(40, 14), u2(4, 3), 8, PAL.text, Enum.TextXAlignment.Center); rb.BackgroundTransparency = 0; rb.BackgroundColor3 = PAL.black; UI.corner(rb, 3)
 		local cb = UI.lbl(row, "", u2(40, 13), u2(4, 18), 7, PAL.dim, Enum.TextXAlignment.Center); cb.BackgroundTransparency = 0; cb.BackgroundColor3 = PAL.obsidian; UI.corner(cb, 3)
-		local slotRef = { row = nil :: any, pol = nil :: any }
+		local slotRef = { row = nil, pol = nil }
 		local wBtn = UI.btn(row, "🔔", u2(24, 22), u2n(1, -104, 0, 6), PAL.obsidian, PAL.dim, function()
 			local r = slotRef.row; if not r then return end
 			MemoryDB.config.watchAlerts[r.key] = (MemoryDB.config.watchAlerts[r.key] ~= true) or nil; dirty.memory = true; flushJson("memory", true); Runtime.uiDirty.market = true; triggerUiRefresh()
@@ -4093,7 +4090,7 @@ local function buildMarketTab(pg: Frame, switchTab: (string) -> ())
 		mktRowPool[i] = { frame = row, rb = rb, cb = cb, wBtn = wBtn, ref = slotRef, nL = UI.lbl(row, "", u2(138, 15), u2(48, 2), 10, PAL.text), tL = UI.lbl(row, "", u2(138, 13), u2(48, 18), 8, PAL.dim), mL = UI.lbl(row, "", u2n(1, -296, 1, 0), u2(188, 0), 9, PAL.text) }
 	end
 
-	return function(pol: any)
+	return function(pol)
 		local rFilt, cFilt, sMode = MemoryDB.config.marketRarityFilter or "ALL", MemoryDB.config.marketCategoryFilter or "ALL", MemoryDB.config.marketSortMode or "PROFIT"
 		rarBtn.Text = "RAR: " .. rFilt; rarBtn.TextColor3 = Algo.RARITY_COLORS[rFilt] or PAL.gold
 		catBtn.Text = "TYPE: " .. cFilt; catBtn.TextColor3 = Algo.CATEGORY_COLORS[cFilt] or PAL.text; sortBtn.Text = "SORT: " .. sMode
@@ -4124,7 +4121,7 @@ local function buildMarketTab(pg: Frame, switchTab: (string) -> ())
 	end
 end
 
-local function buildTradesTab(pg: Frame)
+local function buildTradesTab(pg)
 	UI.btn(pg, "COLLECT READY", u2(114, 24), u2(6, 6), PAL.emerald, PAL.black, function()
 		task.spawn(function() pcall(function() Rem.Refresh:InvokeServer() end); collectAndProcessOffers(); Runtime.uiDirty.trades = true; triggerUiRefresh() end)
 	end)
@@ -4145,7 +4142,7 @@ local function buildTradesTab(pg: Frame)
 	UI.glowStroke(scroll, 1, 1.5)
 	UI.goldDust(scroll, 1, 1, 5, 0.3)
 
-	return function(ex: any)
+	return function(ex)
 		local appCnt, waitCnt = 0, 0
 		for _ in pairs(MemoryDB.pendingApprovals) do appCnt += 1 end; for _ in pairs(MemoryDB.waitingToSell) do waitCnt += 1 end
 		appLbl.Text = string.format("Perm:%d | SellWait:%d", appCnt, waitCnt)
@@ -4206,7 +4203,7 @@ local function buildTradesTab(pg: Frame)
 	end
 end
 
-local function buildBagTab(pg: Frame)
+local function buildBagTab(pg)
 	local autoBtn = UI.btn(pg, "", u2(174, 24), u2(6, 6), PAL.card, PAL.text, function() MemoryDB.config.autoSellStartup = not MemoryDB.config.autoSellStartup; dirty.memory = true; flushJson("memory", true); Runtime.uiDirty.bag = true; triggerUiRefresh() end)
 	local allStocksBtn = UI.btn(pg, "", u2(190, 24), u2(186, 6), PAL.card, PAL.text, function() MemoryDB.config.includeAllBagStocks = not MemoryDB.config.includeAllBagStocks; dirty.memory = true; flushJson("memory", true); Runtime.uiDirty.bag = true; triggerUiRefresh() end)
 	local dupBtn = UI.btn(pg, "", u2(192, 24), u2(382, 6), PAL.card, PAL.text, function()
@@ -4233,7 +4230,7 @@ local function buildBagTab(pg: Frame)
 	UI.glowStroke(scroll, 1, 1.5)
 	UI.goldDust(scroll, 1, 1, 5, 0.3)
 
-	return function(ex: any)
+	return function(ex)
 		local on, incAll, dKeep = MemoryDB.config.autoSellStartup == true, MemoryDB.config.includeAllBagStocks == true, tonumber(MemoryDB.config.minDupKeep) or 0
 		autoBtn.Text = (on and "[✓] " or "[✗] ") .. "AUTO-SELL ON LAUNCH"; autoBtn.BackgroundColor3 = on and Color3.fromRGB(34, 86, 58) or PAL.card
 		allStocksBtn.Text = (incAll and "[✓] " or "[✗] ") .. "INCLUDE ALL STOCKS"; allStocksBtn.BackgroundColor3 = incAll and Color3.fromRGB(34, 86, 58) or PAL.card
@@ -4285,7 +4282,7 @@ end
 -- ============================================================================
 -- TAB 8: 🛡️ RARITIES | TAB 9: 📜 LEARNED | TAB 10: 📘 HELP
 -- ============================================================================
-local function buildRarityTab(pg: Frame)
+local function buildRarityTab(pg)
 	UI.lbl(pg, "BUY / SELL RARITY & CATEGORY CONTROL (SHINY PROTECT REMOVED)", u2(420, 18), u2(8, 6), 10, PAL.gold)
 	UI.lbl(pg, "RARITY", u2(76, 16), u2(10, 26), 9, PAL.dim); UI.lbl(pg, "ALLOW BUY", u2(86, 16), u2(92, 26), 9, PAL.emerald, Enum.TextXAlignment.Center)
 	UI.lbl(pg, "ALLOW SELL", u2(86, 16), u2(184, 26), 9, PAL.gold, Enum.TextXAlignment.Center); UI.lbl(pg, "ASK FIRST", u2(86, 16), u2(276, 26), 9, PAL.amber, Enum.TextXAlignment.Center)
@@ -4340,7 +4337,7 @@ local function buildRarityTab(pg: Frame)
 
 	return function() for _, fn in ipairs(rRefs) do pcall(fn) end; for _, fn in ipairs(catRefs) do pcall(fn) end; highGradeBtn.Text = (MemoryDB.config.protectHighGradeBag and "[✓] " or "[✗] ") .. "Protect Bag S/4★+ Copies" end
 end
-local function buildLogsTab(pg: Frame)
+local function buildLogsTab(pg)
 	local sumLbl = UI.lbl(pg, "", u2n(1, -16, 0, 34), u2(8, 4), 9, PAL.text); sumLbl.TextWrapped = true
 	local syncBtn = UI.btn(pg, "SYNC HIST", u2(86, 22), u2(6, 40), PAL.gold, PAL.black, function() task.spawn(function() syncHistoryBootstrap(true); triggerUiRefresh() end) end)
 	UI.glowStroke(syncBtn, 1, 1.5)
@@ -4432,7 +4429,7 @@ Fees: %s | Tax: %s | AuditEvents: %d
 		end
 	end
 end
-local function buildManualTab(pg: Frame)
+local function buildManualTab(pg)
 	UI.lbl(pg, "TRADER HANDBOOK & LIVE PROFIT / BREAK-EVEN CALCULATOR", u2(440, 18), u2(8, 6), 11, PAL.gold)
 	local calc = UI.goldCard(pg, u2(572, 84), u2(6, 26))
 	UI.glowStroke(calc, 1, 2)
@@ -4519,7 +4516,7 @@ local function buildMainUI()
 	UI.goldDust(minPill, 1, 1, 5, 0.4)
 
 	-- [ADAPTIVE FULL SCREEN]
-	local function addScale(obj: GuiObject): UIScale
+	local function addScale(obj)
 		local u = Instance.new("UIScale"); u.Parent = obj; return u
 	end
 	local winScale, toastScale, pillScale = addScale(win), addScale(toastStack), addScale(minPill)
@@ -4527,7 +4524,7 @@ local function buildMainUI()
 	minPill.AnchorPoint = Vector2.new(1, 0.5); minPill.Position = u2n(1, -12, 0.5, 0)
 	win.AnchorPoint = Vector2.new(0.5, 0.5); win.Position = u2n(0.5, 0, 0.5, 0)
 
-	local function isFull(): boolean return MemoryDB.config.fullScreen ~= false end
+	local function isFull() return MemoryDB.config.fullScreen ~= false end
 	local function applyScreen()
 		local vp = gui.AbsoluteSize
 		if vp.X < 100 or vp.Y < 100 then return end
@@ -4546,7 +4543,7 @@ local function buildMainUI()
 		if isFull() and win.Position ~= u2n(0.5, 0, 0.5, 0) then win.Position = u2n(0.5, 0, 0.5, 0) end
 	end)
 
-	local function setMinimized(val: boolean)
+	local function setMinimized(val)
 		Runtime.isMinimized = val
 		if val then win.Visible = false; minPill.Visible = true
 		else minPill.Visible = false; win.Visible = true; applyScreen(); triggerUiRefresh() end
@@ -4569,10 +4566,9 @@ local function buildMainUI()
 	UI.lbl(header, "APL QUANT v12", u2(130, 16), u2(24, 4), 12, PAL.gold)
 	local subStatus = UI.lbl(header, Runtime.statusMessage, u2(180, 14), u2(24, 21), 9, PAL.dim)
 	UI.lbl(header, "BUDGET:", u2(46, 24), u2(206, 8), 8, PAL.gold)
-	local hdrBudgetBox = Instance.new("TextBox"); hdrBudgetBox.Size = u2(66, 22); hdrBudgetBox.Position = u2(252, 9); hdrBudgetBox.BackgroundColor3 = PAL.card; hdrBudgetBox.TextColor3 = PAL.gold; hdrBudgetBox.Font = FNT; hdrBudgetBox.TextSize = 10; hdrBudgetBox.ClearTextOnFocus = false; hdrBudgetBox.Text = tostring(MemoryDB.config.manualGemBudget or 0)
+	local hdrBudgetBox = Instance.new("TextBox"); hdrBudgetBox.Size = u2(66, 22); hdrBudgetBox.Position = u2(252, 9); hdrBudgetBox.BackgroundColor3 = PAL.card; hdrBudgetBox.TextColor3 = PAL.gold; hdrBudgetBox.Font = FNT; hdrBudgetBox.TextSize = 10; hdrBudgetBox.ClearTextOnFocus = false; hdrBudgetBox.Tex
 	UI.glowStroke(hdrBudgetBox, 1, 1.5)
-	UI.goldDust(hdrBudgetBox, 1, 1, 2, 0.15)
-	hdrBudgetBox.Parent = headerBudgetBox.Parent = header
+	UI.goldDust(hdrBudgetBox, 1, 1, 2, 0.15)t = tostring(MemoryDB.config.manualGemBudget or 0); hdrBudgetBox.Parent = header
 	UI.corner(hdrBudgetBox, 4); UI.stroke(hdrBudgetBox, PAL.goldDim, 1)
 	hdrBudgetBox.FocusLost:Connect(function()
 		local v = tonumber((hdrBudgetBox.Text:gsub("[,%s]", "")))
@@ -4628,9 +4624,9 @@ local function buildMainUI()
 	local tabNames = { "🏠 HOME", "⚙️ SETTINGS", "📉 CHARTS", "🎨 CHART HUB", "📊 DASHBOARD", "🔍 MARKET", "⚡ TRADES", "🎒 SELL BAG", "🎮 MANUAL TRADE", "🎰 SLOTS", "📈 ACTIVITY", "🎛️ CONTROLS", "🗺️ HEATMAP", "🧰 TOOLS", "🧺 SUPPLY", "⚡ SWEEP", "🛡️ RARITIES", "📜 LEARNED", "📘 HELP" }
 	local fullBleedTabs = { ["📉 CHARTS"] = true, ["🎨 CHART HUB"] = true }
 	local activeTab = "🏠 HOME"
-	local tabPages: { [string]: Frame } = {}; local tabBtns: { [string]: TextButton } = {}
+	local tabPages: {} = {}; local tabBtns: {} = {}
 
-	local function switchTab(name: string)
+	local function switchTab(name)
 		if not tabPages[name] then return end
 		if name ~= activeTab and not Runtime.goingBack then Runtime.tabHistory = Runtime.tabHistory or {}; table.insert(Runtime.tabHistory, activeTab) end
 		activeTab = name; for k in pairs(Runtime.uiDirty) do Runtime.uiDirty[k] = true end
@@ -4771,7 +4767,7 @@ local function buildMainUI()
 				if not ex or ex.Paused or not ex.Available then return false, "exchange unavailable" end
 				if (ex.SlotsUsed or 0) >= (ex.SlotCap or 3) then return false, "no free slot" end
 				if qty > Util.getRemLimit(it.info, ex) then return false, "game limit" end
-				local payload: any = { Side = side, ItemKey = it.key, Qty = qty, Price = price, _manual = (owner or "you") == "you" }
+				local payload = { Side = side, ItemKey = it.key, Qty = qty, Price = price, _manual = (owner or "you") == "you" }
 				local fee = 0
 				if side == "sell" then
 					if it.copyId then payload.CopyId = it.copyId; payload.Qty = 1 end
@@ -4798,7 +4794,7 @@ local function buildMainUI()
 			return ok, why
 		end
 
-		local function startManual(A: any)
+		local function startManual(A)
 local UI, PAL, Util, cfg, Run = A.UI, A.PAL, A.Util, A.MemoryDB.config, A.Runtime
 local u2 = UDim2.fromOffset
 cfg.favs = cfg.favs or {}; cfg.triggers = cfg.triggers or {}
@@ -5267,9 +5263,9 @@ end
 			b.InputEnded:Connect(function(i) if press(i) then stop() end end)
 		end
 
-		local sheet: Frame? = nil
-		local full: Frame? = nil
-		function Util.tradeSheet(tag: string, startSide: string?)
+		local sheet = nil
+		local full = nil
+		function Util.tradeSheet(tag, startSide)
 			local r = Runtime.rowByTag[tag]; local info = r and Util.parseKey(r.key)
 			if not info then return end
 			if sheet then sheet:Destroy() end
@@ -5348,7 +5344,7 @@ end
 			side = startSide or "buy"; preset(false)
 		end
 
-		function Util.fullChart(tag: string)
+		function Util.fullChart(tag)
 			local cover = box(win, 0, 0, 0, 0, PAL.black, 0); cover.Size = UDim2.fromScale(1, 1); cover.ZIndex = 30; cover.Active = true
 			local f = box(cover, 0, 0, 600, 400, PAL.black); f.AnchorPoint = Vector2.new(0.5, 0.5); f.Position = UDim2.fromScale(0.5, 0.5); f.ZIndex = 30; f.Active = true
 			if full then full:Destroy() end; full = cover
@@ -5558,7 +5554,7 @@ end
 		local function extras()
 			local cfg = MemoryDB.config
 			local function save() dirty.memory = true; flushJson("memory", true) end
-			local function summary(back: number?) local day = os.date("%Y-%m-%d", os.time() - (back or 0) * 86400); sendDiscordAlert("Daily summary " .. day, string.format("Day: %s\nAll-time: %s\nFees: %s", Util.fmtCompact((LearningDB.daily or {})[day] or 0),
+			local function summary(back) local day = os.date("%Y-%m-%d", os.time() - (back or 0) * 86400); sendDiscordAlert("Daily summary " .. day, string.format("Day: %s\nAll-time: %s\nFees: %s", Util.fmtCompact((LearningDB.daily or {})[day] or 0),
 				Util.fmtCompact(LearningDB.totals.realizedNet or 0), Util.fmtCompact(LearningDB.totals.feesPaid or 0))) end
 
 			local tools, heat = tabPages["🧰 TOOLS"], tabPages["🗺️ HEATMAP"]
@@ -5785,7 +5781,7 @@ end
 			btn(minPill, "⛔ STOP", 0, 44, 128, 30, PAL.crimson, Util.stopAll)
 
 			local over = Instance.new("ScreenGui"); over.Name = "APLBanner"; over.ResetOnSpawn = false; over.DisplayOrder = 60; over.Parent = gui.Parent
-			function Util.fillBanner(key: string)
+			function Util.fillBanner(key)
 				task.delay(2, function() -- let the collect finish first
 					local entry
 					for _, e in ipairs(getOwnedSellables()) do if e.key == key then entry = e break end end
@@ -6405,7 +6401,7 @@ Held %d of %d · Cost %s · Sells at %s", s.text,
 	tabUpdaters["📜 LEARNED"]   = buildLogsTab(tabPages["📜 LEARNED"])
 	tabUpdaters["📘 HELP"]    = buildManualTab(tabPages["📘 HELP"])
 
-	showPopupNotification = function(title: string, msg: string, col: Color3, approvalId: string?)Data.confirmedOnce = true; MemoryDB.pendingApprovals[approvalId] = nil; if info then placeSellOrderDirect(app.itemKey, info, app.qty, math.max(1, math.floor(app.sellPrice * 0.95)), app.posData, app.copyId) end; wrap:Destroy(); triggerUiRefresh() end) end)
+	showPopupNotification = function(title, msg, col: Color3, approvalId)Data.confirmedOnce = true; MemoryDB.pendingApprovals[approvalId] = nil; if info then placeSellOrderDirect(app.itemKey, info, app.qty, math.max(1, math.floor(app.sellPrice * 0.95)), app.posData, app.copyId) end; wrap:Destroy(); triggerUiRefresh() end) end)
 			UI.btn(card, "KEEP", u2(54, 22), u2(146, 50), PAL.crimson, PAL.text, function() MemoryDB.pendingApprovals[approvalId] = nil; wrap:Destroy(); triggerUiRefresh() end)
 			UI.btn(card, "OPEN UI", u2(64, 22), u2(206, 50), PAL.card, PAL.gold, function() setMinimized(false); switchTab("⚡ TRADES"); wrap:Destroy() end)
 		else task.delay(8, function() if wrap and wrap.Parent then wrap:Destroy() end end) end
