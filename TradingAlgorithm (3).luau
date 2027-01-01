@@ -24,7 +24,7 @@ local SoundService      = game:GetService("SoundService")
 local ContentProvider   = game:GetService("ContentProvider")
 local VirtualUser       = game:GetService("VirtualUser")
 
-local ALGO_URL = "https://raw.githubusercontent.com/deep9-ship-it/DsAPL-project/refs/heads/main/TradingAlgorithm.luau"
+local ALGO_URL = "https://raw.githubusercontent.com/deep9-ship-it/DS_Project_90_AP/refs/heads/main/APL_ExchangeKernel_v12%20(1)%20(3).luau"
 
 local Shared  = ReplicatedStorage:WaitForChild("Shared")
 local Client  = ReplicatedStorage:WaitForChild("Client")
